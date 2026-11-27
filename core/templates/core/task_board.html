@@ -881,6 +881,8 @@
 
                 </a>
 
+                <a class="btn" href="{% url 'run_history' problem.id %}">Run Log</a>
+
                 <a href="{% url 'project_skill' problem.id %}"
                    class="bug-reports-link">
 
@@ -1412,6 +1414,15 @@
                                 </p>
 
                             </div>
+
+                            {% if task.run_summary %}
+                                <h4>AI execution summary</h4>
+                                <p>{{ task.run_summary }}</p>
+                            {% endif %}
+                            {% if task.changed_files %}
+                                <h4>Changed files</h4>
+                                <ul>{% for path in task.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
+                            {% endif %}
 
                             {% if task.ai_branch or task.pull_request_url %}
 

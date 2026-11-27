@@ -2,6 +2,9 @@
 import os
 import json
 import requests
+from time import monotonic
+
+from .run_log import changed_paths, record_step
 
 from dotenv import load_dotenv
 
@@ -14,6 +17,31 @@ OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
 MODEL_NAME = "openrouter/free"
+
+
+MAX_AI_REQUESTS = 12
+MAX_TOOL_CALLS = 20
+
+
+class AIQuotaExceeded(RuntimeError):
+    pass
+
+
+def request_completion(headers, payload):
+    started = monotonic()
+    try:
+        response = requests.post(API_URL, headers=headers, json=payload, timeout=60)
+        if response.status_code == 429:
+            raise AIQuotaExceeded("OpenRouter quota or rate limit reached. Check quota before retrying.")
+        if not response.ok:
+            raise RuntimeError(f"OpenRouter HTTP {response.status_code}")
+        message = response.json()["choices"][0]["message"]
+    except Exception as error:
+        record_step("ai", "OpenRouter completion", started, error=type(error).__name__)
+        raise
+    record_step("ai", "OpenRouter completion", started,
+                outputs={"requested_tools": len(message.get("tool_calls") or [])})
+    return message
 
 
 # ==========================================
@@ -36,22 +64,7 @@ def get_ai_response(messages):
         "temperature": 0.7,
     }
 
-    response = requests.post(
-        API_URL,
-        headers=headers,
-        json=payload,
-        timeout=60,
-    )
-
-    if not response.ok:
-        raise Exception(
-            f"OpenRouter Error {response.status_code}: "
-            f"{response.text}"
-        )
-
-    result = response.json()
-
-    return result["choices"][0]["message"]["content"]
+    return request_completion(headers, payload)["content"]
 
 
 # ==========================================
@@ -63,7 +76,8 @@ def run_ai_build(
     max_tool_calls=5,
     available_tools=None,
     required_branch=None,
-    base_branch="main"
+    base_branch="main",
+    max_requests=MAX_AI_REQUESTS,
 ):
     """
     Run AI with GitHub tools and return actual execution results.
@@ -126,8 +140,8 @@ def run_ai_build(
         "Content-Type": "application/json",
     }
 
-    while True:
-
+    max_tool_calls = min(max_tool_calls, MAX_TOOL_CALLS)
+    for _ in range(min(max_requests, MAX_AI_REQUESTS)):
         payload = {
             "model": MODEL_NAME,
             "messages": conversation,
@@ -136,25 +150,7 @@ def run_ai_build(
             "temperature": 0.2,
         }
 
-        response = requests.post(
-            API_URL,
-            headers=headers,
-            json=payload,
-            timeout=120,
-        )
-
-        if not response.ok:
-
-            raise Exception(
-                f"OpenRouter Tool Calling Error "
-                f"{response.status_code}: "
-                f"{response.text}"
-            )
-
-        result = response.json()
-
-        message = result["choices"][0]["message"]
-
+        message = request_completion(headers, payload)
         tool_calls = message.get("tool_calls") or []
 
         # ==========================================
@@ -188,7 +184,7 @@ def run_ai_build(
             > max_tool_calls
         ):
 
-            raise Exception(
+            raise RuntimeError(
                 "AI reached the maximum tool-call limit. "
                 "Execution was not confirmed."
             )
@@ -200,6 +196,8 @@ def run_ai_build(
         # ==========================================
 
         for tool_call in tool_calls:
+            started = monotonic()
+            arguments = {}
 
             total_tool_calls += 1
 
@@ -333,6 +331,27 @@ def run_ai_build(
 
                 tool_content = json.dumps(error_result)
 
+            # Store only operation metadata, never raw arguments, file contents or replies.
+            metadata = {
+                key: arguments[key]
+                for key in ("branch", "branch_name", "file_path", "directory")
+                if isinstance(arguments, dict) and isinstance(arguments.get(key), str)
+            }
+            outcome = tool_results[-1]
+            outputs = {"completed": outcome["success"]}
+            if outcome["success"] and tool_name == "commit_and_push":
+                outputs["files_changed"] = len(changed_paths([outcome]))
+            if outcome["success"] and tool_name == "open_pull_request":
+                number = outcome["result"].get("number")
+                if type(number) is int:
+                    outputs["pull_request_number"] = number
+            record_step(
+                "native", tool_name if tool_name in allowed_tool_names else "Unknown tool",
+                started, inputs=metadata if outcome["success"] else {},
+                outputs=outputs,
+                error="" if outcome["success"] else "Tool execution failed",
+            )
+
             # Return tool execution results to the AI.
 
             conversation.append({
@@ -340,6 +359,9 @@ def run_ai_build(
                 "tool_call_id": tool_call["id"],
                 "content": tool_content,
             })
+
+
+    raise RuntimeError("Maximum OpenRouter requests reached for this run.")
 
 
 # ==========================================
@@ -621,7 +643,8 @@ def run_ai_bug_fix(
         max_tool_calls=max_tool_calls,
         available_tools=TOOLS,
         required_branch=branch_name,
-        base_branch=base_branch
+        base_branch=base_branch,
+        max_requests=MAX_AI_REQUESTS - 1,
     )
 
     tool_results = result.get("tool_results", [])
@@ -706,28 +729,7 @@ def run_ai_bug_fix(
     # EXTRACT ACTUAL CHANGED FILES
     # ==========================================
 
-    changed_files = []
-
-    for item in tool_results:
-
-        if (
-            item.get("tool") == "commit_and_push"
-            and item.get("success")
-        ):
-
-            commit_result = item.get("result", {})
-
-            if isinstance(commit_result, dict):
-
-                content_data = (
-                    commit_result.get("content") or {}
-                )
-
-                file_path = content_data.get("path")
-
-                if file_path and file_path not in changed_files:
-
-                    changed_files.append(file_path)
+    changed_files = changed_paths(tool_results)
 
     if not changed_files:
 

@@ -396,3 +396,39 @@ class ProjectSkill(models.Model):
 
     def __str__(self):
         return f"Project Skill - {self.problem_id}"
+
+class AIRun(models.Model):
+    workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
+    problem = models.ForeignKey(Problem, on_delete=models.CASCADE)
+    task = models.ForeignKey(Task, null=True, blank=True, on_delete=models.SET_NULL)
+    bug = models.ForeignKey(BugReport, null=True, blank=True, on_delete=models.SET_NULL)
+    run_type = models.CharField(max_length=16)
+    model = models.CharField(max_length=80)
+    status = models.CharField(max_length=16, default="running")
+    branch = models.CharField(max_length=255, blank=True)
+    pull_request_url = models.URLField(blank=True)
+    summary = models.TextField(blank=True)
+    changed_files = models.JSONField(default=list)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+    tool_call_count = models.PositiveIntegerField(default=0)
+    used_lessons = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-id"]
+
+
+class AIRunStep(models.Model):
+    run = models.ForeignKey(AIRun, related_name="steps", on_delete=models.CASCADE)
+    actor = models.CharField(max_length=16)
+    name = models.CharField(max_length=80)
+    inputs = models.JSONField(default=dict)
+    outputs = models.JSONField(default=dict)
+    success = models.BooleanField()
+    error = models.CharField(max_length=120, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    duration_ms = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        ordering = ["id"]

@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-from django.test import TestCase, Client as DjangoClient
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, Client as DjangoClient
 from django.contrib.auth.models import User
 from django.urls import reverse
 
@@ -16,86 +16,87 @@ from .models import (
 
 class WorkspaceSecurityTests(TestCase):
 
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
 
         # Create Team A
-        self.user_a = User.objects.create_user(
+        cls.user_a = User.objects.create_user(
             username="team_a_user",
             password="TestPassword123!"
         )
 
-        self.workspace_a = Workspace.objects.create(
+        cls.workspace_a = Workspace.objects.create(
             name="Team A Workspace"
         )
 
         WorkspaceMember.objects.create(
-            user=self.user_a,
-            workspace=self.workspace_a
+            user=cls.user_a,
+            workspace=cls.workspace_a
         )
 
         # Create Team B
-        self.user_b = User.objects.create_user(
+        cls.user_b = User.objects.create_user(
             username="team_b_user",
             password="TestPassword123!"
         )
 
-        self.workspace_b = Workspace.objects.create(
+        cls.workspace_b = Workspace.objects.create(
             name="Team B Workspace"
         )
 
         WorkspaceMember.objects.create(
-            user=self.user_b,
-            workspace=self.workspace_b
+            user=cls.user_b,
+            workspace=cls.workspace_b
         )
 
         # Create Team A client
-        self.client_a = ClientModel.objects.create(
-            workspace=self.workspace_a,
+        cls.client_a = ClientModel.objects.create(
+            workspace=cls.workspace_a,
             name="Team A Client",
             email="clienta@example.com"
         )
 
         # Create Team A problem
-        self.problem_a = Problem.objects.create(
-            workspace=self.workspace_a,
-            client=self.client_a,
+        cls.problem_a = Problem.objects.create(
+            workspace=cls.workspace_a,
+            client=cls.client_a,
             description="Team A problem"
         )
 
         # Create Team B client
-        self.client_b = ClientModel.objects.create(
-            workspace=self.workspace_b,
+        cls.client_b = ClientModel.objects.create(
+            workspace=cls.workspace_b,
             name="Team B Private Client",
             email="clientb@example.com"
         )
 
         # Create Team B problem
-        self.problem_b = Problem.objects.create(
-            workspace=self.workspace_b,
-            client=self.client_b,
+        cls.problem_b = Problem.objects.create(
+            workspace=cls.workspace_b,
+            client=cls.client_b,
             description="Team B private problem"
         )
 
         # Create approved technical plan for Team A
-        self.plan_a = TechnicalPlan.objects.create(
-            workspace=self.workspace_a,
-            problem=self.problem_a,
+        cls.plan_a = TechnicalPlan.objects.create(
+            workspace=cls.workspace_a,
+            problem=cls.problem_a,
             content="Team A technical plan",
             status="approved"
         )
 
         # Create approved technical plan for Team B
-        self.plan_b = TechnicalPlan.objects.create(
-            workspace=self.workspace_b,
-            problem=self.problem_b,
+        cls.plan_b = TechnicalPlan.objects.create(
+            workspace=cls.workspace_b,
+            problem=cls.problem_b,
             content="Team B technical plan",
             status="approved"
         )
 
         # Create Team A task
-        self.task_a = Task.objects.create(
-            workspace=self.workspace_a,
-            technical_plan=self.plan_a,
+        cls.task_a = Task.objects.create(
+            workspace=cls.workspace_a,
+            technical_plan=cls.plan_a,
             title="Team A task",
             description="This task belongs to Team A",
             status="backlog",
@@ -103,15 +104,16 @@ class WorkspaceSecurityTests(TestCase):
         )
 
         # Create Team B task
-        self.task_b = Task.objects.create(
-            workspace=self.workspace_b,
-            technical_plan=self.plan_b,
+        cls.task_b = Task.objects.create(
+            workspace=cls.workspace_b,
+            technical_plan=cls.plan_b,
             title="Team B private task",
             description="This task belongs to Team B",
             status="backlog",
             task_order=1
         )
 
+    def setUp(self):
         # Log in as Team A
         self.browser = DjangoClient()
         self.browser.force_login(self.user_a)
@@ -414,12 +416,12 @@ class WorkspaceSecurityTests(TestCase):
                 )
 
                 self.assertTrue(
-                    response.url.startswith("/signup/")
+                    response.url.startswith("/login/")
                 )
 
     # TEST 12: Unauthorized AI execution
 
-    @patch("core.views.run_ai_build")
+    @patch("core.execution.run_ai_build")
     def test_team_a_cannot_run_ai_on_team_b_task(
         self,
         mock_run_ai_build
@@ -467,7 +469,7 @@ class WorkspaceSecurityTests(TestCase):
 
     # TEST 13: Logged-out AI execution
 
-    @patch("core.views.run_ai_build")
+    @patch("core.execution.run_ai_build")
     def test_unauthenticated_user_cannot_run_ai(
         self,
         mock_run_ai_build
@@ -494,7 +496,7 @@ class WorkspaceSecurityTests(TestCase):
         )
 
         self.assertTrue(
-            response.url.startswith("/signup/")
+            response.url.startswith("/login/")
         )
 
         mock_run_ai_build.assert_not_called()
@@ -650,3 +652,275 @@ class WorkspaceSecurityTests(TestCase):
         self.assertIsNotNone(
             self.task_a.reviewed_at
         )
+
+    def test_returning_user_can_sign_in_and_out(self):
+        browser = DjangoClient()
+        response = browser.post(reverse("login"), {
+            "username": self.user_a.username, "password": "TestPassword123!",
+        })
+        self.assertRedirects(response, reverse("home"))
+        self.assertEqual(browser.get(reverse("logout")).status_code, 405)
+        self.assertRedirects(browser.post(reverse("logout")), reverse("login"))
+
+    def test_cannot_directly_set_execution_and_review_statuses(self):
+        for status in ("ai_building", "needs_human_check", "sent_back"):
+            with self.subTest(status=status):
+                self.browser.post(reverse("task_board", args=[self.problem_a.pk]), {
+                    "action": "update_status", "task_id": self.task_a.pk, "status": status,
+                })
+                self.task_a.refresh_from_db()
+                self.assertEqual(self.task_a.status, "backlog")
+
+    def test_next_task_selects_ready_tasks_in_order_and_excludes_busy_projects(self):
+        from .execution import claim_execution, ready_tasks
+
+        self.task_a.status = "ready_ai"
+        self.task_a.save(update_fields=["status"])
+        next_task = Task.objects.create(
+            workspace=self.workspace_a, technical_plan=self.plan_a,
+            title="Second", status="ready_ai", task_order=2,
+        )
+        self.assertEqual(ready_tasks().first(), self.task_a)
+        self.assertTrue(claim_execution(self.problem_a, self.task_a, "ready_ai"))
+        self.assertFalse(claim_execution(self.problem_a, next_task, "ready_ai"))
+        self.assertFalse(ready_tasks().exists())
+
+    def test_timer_requires_enable_and_skips_empty_queue(self):
+        from django.core.management import call_command, CommandError
+
+        with self.assertRaises(CommandError):
+            call_command("run_ai_timer", once=True)
+        with patch("core.management.commands.run_ai_timer.execute_task") as execute:
+            call_command("run_ai_timer", enable=True, once=True)
+        execute.assert_not_called()
+
+    @patch("core.execution.run_ai_build")
+    def test_quota_failure_restores_task_and_records_run(self, build):
+        from .ai_service import AIQuotaExceeded
+        from .models import AIRun
+
+        build.side_effect = AIQuotaExceeded("OpenRouter quota reached.")
+        self.task_a.status = "ready_ai"
+        self.task_a.save(update_fields=["status"])
+        self.browser.post(reverse("run_ai_task", args=[self.problem_a.pk, self.task_a.pk]))
+        self.task_a.refresh_from_db()
+        self.assertEqual(self.task_a.status, "ready_ai")
+        self.assertEqual(AIRun.objects.get(task=self.task_a).status, "failed")
+
+    def test_run_log_access_is_scoped_to_workspace_and_project(self):
+        from .models import AIRun
+
+        run = AIRun.objects.create(
+            workspace=self.workspace_b, problem=self.problem_b,
+            task=self.task_b, model="openrouter/free", run_type="build",
+        )
+        history = reverse("run_history", args=[self.problem_b.pk])
+        detail = reverse("run_detail", args=[self.problem_b.pk, run.pk])
+        self.assertEqual(self.browser.get(history).status_code, 404)
+        self.assertEqual(self.browser.get(detail).status_code, 404)
+        self.assertEqual(self.browser_b.get(detail).status_code, 200)
+        self.assertContains(self.browser_b.get(history), f"Run {run.pk}")
+
+    def test_approved_bug_lesson_is_available_to_project_once(self):
+        from .models import BugReport
+        from .skill_service import get_project_lessons, save_bug_lesson
+
+        bug = BugReport.objects.create(
+            workspace=self.workspace_a, task=self.task_a, title="Example",
+            status="resolved", lesson="Validate project ownership.",
+        )
+        self.assertTrue(save_bug_lesson(bug))
+        self.assertFalse(save_bug_lesson(bug))
+        self.assertEqual(
+            get_project_lessons(self.workspace_a, self.problem_a).count(bug.lesson), 1,
+        )
+        self.assertNotIn(bug.lesson, get_project_lessons(self.workspace_b, self.problem_b))
+
+
+
+
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.execution.run_ai_build")
+    def test_build_saves_confirmed_files_and_enters_review(self, build):
+        from .models import AIRun
+
+        build.side_effect = lambda **args: successful_build(
+            args["required_branch"], args["base_branch"],
+        )
+        self.task_a.status = "ready_ai"
+        self.task_a.save(update_fields=["status"])
+        self.browser.post(reverse("run_next_ai_task", args=[self.problem_a.pk]))
+        self.task_a.refresh_from_db()
+        self.assertEqual(self.task_a.status, "needs_human_check")
+        run = AIRun.objects.get(task=self.task_a)
+        self.assertEqual(run.changed_files, ["app.py"])
+        self.assertEqual(run.status, "succeeded")
+        self.assertContains(self.browser.get(reverse("task_board", args=[self.problem_a.pk])), "app.py")
+
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.views.get_bug_base_branch", return_value="main")
+    @patch("core.ai_service.get_ai_response")
+    @patch("core.ai_service.run_ai_build")
+    def test_bug_fix_review_and_project_learning(self, build, summary, base_branch):
+        from .models import AIRun, BugReport
+        from .skill_service import get_project_lessons, get_project_skill
+
+        old_lesson = "Check scope before changing a requirement."
+        skill = get_project_skill(self.workspace_a, self.problem_a)
+        skill.content = old_lesson
+        skill.save(update_fields=["content"])
+        self.task_a.ai_branch = "ai/task-existing"
+        self.task_a.pull_request_url = "https://github.com/demo/output/pull/7"
+        self.task_a.save(update_fields=["ai_branch", "pull_request_url"])
+        bug = BugReport.objects.create(
+            workspace=self.workspace_a, task=self.task_a, title="Example",
+            status="ready_ai", actual_behavior="A request was misclassified.",
+        )
+        build.side_effect = lambda **args: successful_build(
+            args["required_branch"], args["base_branch"],
+        )
+        summary.return_value = '{"diagnosis":"The matching rule was incomplete.","lesson":"Test matching rules."}'
+        run_url = reverse("run_ai_bug", args=[self.problem_a.pk, bug.pk])
+        review_url = reverse("review_bug_fix", args=[self.problem_a.pk, bug.pk])
+        self.assertEqual(self.browser_b.post(run_url).status_code, 404)
+        build.assert_not_called()
+        self.browser.post(run_url)
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "needs_human_check")
+        self.assertIn(old_lesson, str(build.call_args.kwargs["messages"]))
+        run = AIRun.objects.get(bug=bug)
+        self.assertTrue(run.used_lessons)
+        self.assertEqual(run.changed_files, ["app.py"])
+        self.assertEqual(self.browser_b.post(review_url, {"action": "approve"}).status_code, 404)
+        self.browser.post(review_url, {"action": "send_back", "review_comment": "Handle empty input."})
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "sent_back")
+        self.browser.post(run_url)
+        self.browser.post(review_url, {"action": "approve"})
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "resolved")
+        self.assertIn("Test matching rules.", get_project_lessons(self.workspace_a, self.problem_a))
+
+
+def successful_build(branch, base):
+    outcomes = {
+        "list_files": {},
+        "read_file": {},
+        "create_branch": {},
+        "commit_and_push": {"content": {"path": "app.py"}},
+        "open_pull_request": {
+            "head": {"ref": branch}, "base": {"ref": base}, "state": "open",
+            "html_url": "https://github.com/demo/output/pull/10",
+        },
+    }
+    return {
+        "branch_name": branch, "base_branch": base,
+        "tool_results": [
+            {"tool": tool, "success": True, "result": result}
+            for tool, result in outcomes.items()
+        ],
+    }
+
+
+class ConcurrentClaimsTests(TransactionTestCase):
+    def test_only_one_thread_can_claim_a_project(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        from django.db import connection
+        from .execution import claim_execution
+
+        workspace = Workspace.objects.create(name="Concurrent")
+        client = ClientModel.objects.create(workspace=workspace, name="Client")
+        problem = Problem.objects.create(workspace=workspace, client=client, description="Example")
+        plan = TechnicalPlan.objects.create(workspace=workspace, problem=problem, status="approved")
+        tasks = [
+            Task.objects.create(
+                workspace=workspace, technical_plan=plan, status="ready_ai",
+                title=f"Task {number}", task_order=number,
+            )
+            for number in (1, 2)
+        ]
+        start = Barrier(2)
+
+        def claim(task):
+            try:
+                start.wait(timeout=10)
+                return bool(claim_execution(problem, task, "ready_ai"))
+            finally:
+                connection.close()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            self.assertEqual(sorted(pool.map(claim, tasks)), [False, True])
+
+
+class AIProviderTests(SimpleTestCase):
+    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.requests.post")
+    def test_quota_response_is_not_retried(self, post):
+        from .ai_service import AIQuotaExceeded, get_ai_response
+
+        post.return_value.status_code = 429
+        with self.assertRaises(AIQuotaExceeded):
+            get_ai_response([])
+        post.assert_called_once()
+
+    def test_git_writes_require_an_ai_branch(self):
+        from .github_service import validate_ai_branch
+
+        validate_ai_branch("ai/task-example")
+        for branch in ("main", "dev", "ai/../../main"):
+            with self.subTest(branch=branch), self.assertRaises(ValueError):
+                validate_ai_branch(branch)
+
+
+    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    def test_tool_loop_blocks_unauthorized_writes(self, execute, post):
+        from .ai_service import run_ai_build
+
+        request = {
+            "id": "unauthorized-write",
+            "function": {
+                "name": "commit_and_push",
+                "arguments": '{"branch_name":"main","file_path":"app.py"}',
+            },
+        }
+        post.return_value.json.side_effect = [
+            {"choices": [{"message": {"role": "assistant", "tool_calls": [request]}}]},
+            {"choices": [{"message": {"role": "assistant", "content": "Finished."}}]},
+        ]
+        result = run_ai_build([], required_branch="ai/task-example")
+        execute.assert_not_called()
+        self.assertFalse(result["tool_results"][0]["success"])
+
+    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.requests.post")
+    def test_tool_budget_is_enforced_before_dispatch(self, post):
+        from .ai_service import run_ai_build
+
+        post.return_value.json.return_value = {"choices": [{"message": {"tool_calls": [{}, {}]}}]}
+        with self.assertRaises(RuntimeError):
+            run_ai_build([], max_tool_calls=1, required_branch="ai/task-example")
+        post.assert_called_once()
+
+
+    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    def test_request_budget_stops_the_tool_loop(self, execute, post):
+        from .ai_service import run_ai_build
+
+        post.return_value.json.return_value = {"choices": [{"message": {
+            "role": "assistant", "tool_calls": [{
+                "id": "discovery",
+                "function": {"name": "get_repository_info", "arguments": "{}"},
+            }],
+        }}]}
+        execute.return_value = {}
+        with self.assertRaisesRegex(RuntimeError, "Maximum OpenRouter requests"):
+            run_ai_build([], max_requests=1, required_branch="ai/task-example")
+        post.assert_called_once()

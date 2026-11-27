@@ -1,3 +1,4 @@
+from urllib.parse import urlsplit
 import os
 import base64
 import requests
@@ -11,6 +12,22 @@ GITHUB_OWNER = os.getenv("GITHUB_OWNER")
 GITHUB_REPO = os.getenv("GITHUB_REPO")
 
 GITHUB_API_URL = "https://api.github.com"
+
+
+def pull_request_number(url):
+    if not GITHUB_OWNER or not GITHUB_REPO or not isinstance(url, str):
+        raise ValueError("A pull request in the configured GitHub repository is required.")
+    parsed = urlsplit(url)
+    parts = parsed.path.strip("/").split("/")
+    if (
+        parsed.scheme != "https" or parsed.netloc != "github.com"
+        or parsed.query or parsed.fragment or len(parts) != 4
+        or parts[0].lower() != GITHUB_OWNER.lower()
+        or parts[1].lower() != GITHUB_REPO.lower()
+        or parts[2] != "pull" or not parts[3].isascii() or not parts[3].isdigit()
+    ):
+        raise ValueError("A pull request in the configured GitHub repository is required.")
+    return int(parts[3])
 
 
 def get_github_headers():

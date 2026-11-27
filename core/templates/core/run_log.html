@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Run Log | BuildPilot</title>
+    <style>
+        body { font: 1rem system-ui, sans-serif; max-width: 65rem; margin: 2rem auto; padding: 0 1rem; }
+        article { margin: 1rem 0; padding: 1rem; border: 1px solid #cbd5e1; border-radius: .5rem; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <nav><a href="{% url 'task_board' problem.id %}">Task board</a>
+    {% if run %} ? <a href="{% url 'run_history' problem.id %}">Run history</a>{% endif %}</nav>
+    <h1>{{ problem.client.name }} run log</h1>
+    {% if run %}
+        <h2>Run {{ run.pk }}</h2>
+        <p>{{ run.run_type }} ? {{ run.status }} ? {{ run.model }}</p>
+        <p>{{ run.started_at }}{% if run.finished_at %} to {{ run.finished_at }} ? {{ run.duration_ms }} ms{% endif %}</p>
+        <p>{{ run.summary }}</p>
+        {% if run.branch %}<p>Branch <code>{{ run.branch }}</code></p>{% endif %}
+        {% if run.pull_request_url %}<p><a href="{{ run.pull_request_url }}">Pull request</a></p>{% endif %}
+        <p>{{ run.tool_call_count }} tool calls ? {% if run.used_lessons %}Project lessons supplied{% else %}No project lessons supplied{% endif %}</p>
+        {% if run.changed_files %}<h3>Changed files</h3><ul>{% for path in run.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>{% endif %}
+        <h3>Execution steps</h3>
+        {% for step in run.steps.all %}
+            <article>
+                <strong>{% if step.actor == 'ai' %}AI{% else %}Native application{% endif %} ? {{ step.name }}</strong>
+                <p>{{ step.started_at }} ? {{ step.duration_ms }} ms ? {% if step.success %}Succeeded{% else %}{{ step.error }}{% endif %}</p>
+                {% if step.inputs %}<p>Inputs {{ step.inputs }}</p>{% endif %}
+                {% if step.outputs %}<p>Outputs {{ step.outputs }}</p>{% endif %}
+            </article>
+        {% empty %}<p>No provider or tool steps recorded.</p>{% endfor %}
+    {% else %}
+        {% for entry in runs %}
+            <article>
+                <a href="{% url 'run_detail' problem.id entry.pk %}">Run {{ entry.pk }}</a>
+                ? {{ entry.run_type }} ? {{ entry.status }} ? {{ entry.model }}
+                <p>{% if entry.bug %}{{ entry.bug.title }}{% elif entry.task %}{{ entry.task.title }}{% endif %} ? {{ entry.started_at }}{% if entry.finished_at %} ? {{ entry.duration_ms }} ms{% endif %}</p>
+            </article>
+        {% empty %}<p>No AI runs yet.</p>{% endfor %}
+    {% endif %}
+</body>
+</html>
