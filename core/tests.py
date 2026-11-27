@@ -817,6 +817,8 @@ def successful_build(branch, base):
     }
     return {
         "branch_name": branch, "base_branch": base,
+        "final_answer": "A proposed change is ready for human review.",
+        "total_tool_calls": len(outcomes),
         "tool_results": [
             {"tool": tool, "success": True, "result": result}
             for tool, result in outcomes.items()
