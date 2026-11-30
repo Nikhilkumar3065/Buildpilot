@@ -38,8 +38,12 @@ def environment_list(name, default=''):
 
 
 ALLOWED_HOSTS = environment_list(
-    'DJANGO_ALLOWED_HOSTS', '' if PRODUCTION else '127.0.0.1,localhost'
+    'DJANGO_ALLOWED_HOSTS', '127.0.0.1,localhost'
 )
+
+if PRODUCTION:
+    if 'buildpilot-umhf.vercel.app' not in ALLOWED_HOSTS:
+        ALLOWED_HOSTS.append('buildpilot-umhf.vercel.app')
 CSRF_TRUSTED_ORIGINS = environment_list('DJANGO_CSRF_TRUSTED_ORIGINS')
 
 if PRODUCTION:
