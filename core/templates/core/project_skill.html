@@ -1,31 +1,122 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
-    <meta charset="UTF-8">
-
-    <meta name="viewport"
-          content="width=device-width, initial-scale=1.0">
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Project Skill File | BuildPilot</title>
-
     <style>
-
-        * {
+        * { box-sizing: border-box; }
+        body {
             margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
         }
 
-        body {
+        .stack { display: grid; gap: 1rem; }
+        .card {
+            min-width: 0;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            border-radius: 12px;
+        }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        .card { overflow-wrap: anywhere; }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f7fc;
+            background: #f4f6fa;
             color: #1e293b;
             padding: 30px;
         }
 
-        .container {
+        .workflow-container {
             max-width: 1200px;
             margin: auto;
         }
@@ -66,12 +157,12 @@
             font-weight: 600;
             text-decoration: none;
             cursor: pointer;
-            transition: 0.2s;
+
             text-align: center;
         }
 
         .btn-primary {
-            background: #2563eb;
+            background: #2256bd;
             color: white;
         }
 
@@ -81,7 +172,7 @@
 
         .btn-outline {
             background: white;
-            color: #2563eb;
+            color: #2256bd;
             border-color: #bfdbfe;
         }
 
@@ -104,10 +195,9 @@
         }
 
         .banner {
-            background: linear-gradient(
-                135deg, #1e40af, #2563eb
-            );
-            color: white;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            color: #23364d;
             padding: 28px;
             border-radius: 14px;
             margin-bottom: 25px;
@@ -121,7 +211,7 @@
         .banner p {
             font-size: 14px;
             line-height: 1.8;
-            color: #dbeafe;
+            color: #52647a;
         }
 
         .banner-meta {
@@ -146,7 +236,6 @@
             border-radius: 12px;
             padding: 24px;
             margin-bottom: 24px;
-            box-shadow: 0 4px 12px rgba(15,23,42,0.04);
         }
 
         .card h2 {
@@ -181,8 +270,7 @@
 
         .skill-editor:focus {
             outline: none;
-            border-color: #2563eb;
-            box-shadow: 0 0 0 3px #dbeafe;
+            border-color: #2256bd;
         }
 
         .editor-footer {
@@ -271,39 +359,16 @@
             line-height: 1.6;
         }
 
-        .message {
-            padding: 15px;
-            border-radius: 8px;
-            margin-bottom: 15px;
-            background: #eff6ff;
-            color: #1e40af;
-            border: 1px solid #bfdbfe;
-            font-size: 14px;
-        }
-
-        .message.success {
-            background: #f0fdf4;
-            color: #166534;
-            border-color: #bbf7d0;
-        }
-
-        .message.error {
-            background: #fef2f2;
-            color: #b91c1c;
-            border-color: #fecaca;
-        }
-
         @media (max-width: 850px) {
 
             .layout {
                 grid-template-columns: 1fr;
             }
-
         }
 
         @media (max-width: 600px) {
 
-            body {
+            .workflow-page {
                 padding: 15px;
             }
 
@@ -335,440 +400,443 @@
             .editor-footer .btn {
                 width: 100%;
             }
-
         }
 
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
     </style>
-
 </head>
-
 <body>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
+        </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-    <div class="container">
+            <!-- Page Header -->
 
-        <!-- Page Header -->
+            <div class="header">
 
-        <div class="header">
+                <div>
 
-            <div>
+                    <h1>Project Skill File</h1>
 
-                <h1>Project Skill File</h1>
+                    <p>
+                        Manage project-specific lessons and
+                        development guidelines.
+                    </p>
+
+                </div>
+
+                <div class="navigation">
+
+                    <a href="{% url 'task_board' problem.id %}"
+                       class="btn btn-outline">
+
+                        &larr; Task Board
+
+                    </a>
+
+                    <a href="{% url 'bug_reports' problem.id %}"
+                       class="btn btn-outline">
+
+                        Bug Reports
+
+                    </a>
+
+                    <a href="{% url 'download_project_skill' problem.id %}"
+                       class="btn btn-primary">
+
+                        Download SKILL.md
+
+                    </a>
+
+                </div>
+
+            </div>
+
+            <!-- Django Messages -->
+
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            <!-- Project Banner -->
+
+            <div class="banner">
+
+                <h2>Project Learning & Knowledge</h2>
 
                 <p>
-                    Manage project-specific lessons and
-                    development guidelines.
+
+                    Maintain approved lessons from previous
+                    bug fixes and development runs.
+
+                    These guidelines are intended to help AI
+                    avoid repeating mistakes.
+
                 </p>
 
+                <div class="banner-meta">
+
+                    <span>
+
+                        <strong>Client:</strong>
+
+                        {{ problem.client.name }}
+
+                    </span>
+
+                    <span>
+
+                        <strong>Workspace:</strong>
+
+                        {{ workspace.name }}
+
+                    </span>
+
+                    <span>
+
+                        <strong>Project:</strong>
+
+                        #{{ problem.id }}
+
+                    </span>
+
+                </div>
+
             </div>
 
-            <div class="navigation">
+            <div class="layout">
 
-                <a href="{% url 'task_board' problem.id %}"
-                   class="btn btn-outline">
+                <!-- Skill Editor -->
 
-                    &larr; Task Board
+                <section>
 
-                </a>
+                    <div class="card">
 
-                <a href="{% url 'bug_reports' problem.id %}"
-                   class="btn btn-outline">
+                        <h2>Edit Project Skill File</h2>
 
-                    Bug Reports
+                        <div class="notice">
 
-                </a>
+                            Lessons from approved bug fixes
+                            are automatically added here.
 
-                <a href="{% url 'download_project_skill' problem.id %}"
-                   class="btn btn-primary">
+                            You can review, edit, remove or
+                            add project-specific guidelines.
 
-                    Download SKILL.md
+                        </div>
 
-                </a>
+                        <form method="POST"
+                              id="skill-form">
+
+                            {% csrf_token %}
+
+                            <input type="hidden"
+                                   name="version"
+                                   value="{{ skill_version }}">
+
+                            <label for="content"
+                                   class="editor-label">
+
+                                SKILL.md Content
+
+                            </label>
+
+                            <textarea
+                                id="content"
+                                name="content"
+                                class="skill-editor"
+                                maxlength="50000"
+                                required
+                                spellcheck="false"
+                            >{{ skill.content }}</textarea>
+
+                            <div class="editor-footer">
+
+                                <span class="character-count"
+                                      id="character-count">
+
+                                    0 characters
+
+                                </span>
+
+                                <button type="submit"
+                                        class="btn btn-success">
+
+                                    Save Skill File
+
+                                </button>
+
+                            </div>
+
+                        </form>
+
+                    </div>
+
+                </section>
+
+                <!-- Sidebar -->
+
+                <aside>
+
+                    <div class="card">
+
+                        <h2>Skill File Details</h2>
+
+                        <div class="meta-row">
+
+                            <span>File Name</span>
+
+                            <strong>SKILL.md</strong>
+
+                        </div>
+
+                        <div class="meta-row">
+
+                            <span>Storage</span>
+
+                            <strong>PostgreSQL</strong>
+
+                        </div>
+
+                        <div class="meta-row">
+
+                            <span>Project ID</span>
+
+                            <strong>#{{ problem.id }}</strong>
+
+                        </div>
+
+                        <div class="meta-row">
+
+                            <span>Created At</span>
+
+                            <strong>
+
+                                {{ skill.created_at|date:"d M Y, h:i A" }}
+
+                            </strong>
+
+                        </div>
+
+                        <div class="meta-row">
+
+                            <span>Last Updated</span>
+
+                            <strong>
+
+                                {{ skill.updated_at|date:"d M Y, h:i A" }}
+
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+                    <div class="card">
+
+                        <h2>Learning Workflow</h2>
+
+                        <div class="workflow-step">
+
+                            <span class="step-number">1</span>
+
+                            <div>
+
+                                <h3>Report Bug</h3>
+
+                                <p>
+
+                                    Consultant reports a
+                                    development issue.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="workflow-step">
+
+                            <span class="step-number">2</span>
+
+                            <div>
+
+                                <h3>AI Fixes Bug</h3>
+
+                                <p>
+
+                                    AI proposes a fix and
+                                    generates a lesson.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="workflow-step">
+
+                            <span class="step-number">3</span>
+
+                            <div>
+
+                                <h3>Human Approval</h3>
+
+                                <p>
+
+                                    Consultant verifies and
+                                    approves the proposed fix.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="workflow-step">
+
+                            <span class="step-number">4</span>
+
+                            <div>
+
+                                <h3>Save Lesson</h3>
+
+                                <p>
+
+                                    Approved lessons are added
+                                    to the project skill file.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="workflow-step">
+
+                            <span class="step-number">5</span>
+
+                            <div>
+
+                                <h3>Reuse Knowledge</h3>
+
+                                <p>
+
+                                    BuildPilot supplies the saved project skill
+                                    file, including approved lessons, to future
+                                    AI builds, rework and bug-fix runs for this project.
+
+                                </p>
+
+                            </div>
+
+                        </div>
+
+                        <div class="notice notice-warning">
+
+                            Do not include passwords,
+                            API keys or confidential data.
+
+                        </div>
+
+                    </div>
+
+                </aside>
 
             </div>
 
         </div>
 
-        <!-- Django Messages -->
+        <script>
 
-        {% if messages %}
+            const editor =
+                document.getElementById("content");
 
-            {% for message in messages %}
+            const counter =
+                document.getElementById("character-count");
 
-                <div class="message {{ message.tags }}"
-                     role="status">
+            const form =
+                document.getElementById("skill-form");
 
-                    {{ message }}
+            function updateCharacterCount() {
 
-                </div>
-
-            {% endfor %}
-
-        {% endif %}
-
-        <!-- Project Banner -->
-
-        <div class="banner">
-
-            <h2>Project Learning & Knowledge</h2>
-
-            <p>
-
-                Maintain approved lessons from previous
-                bug fixes and development runs.
-
-                These guidelines are intended to help AI
-                avoid repeating mistakes.
-
-            </p>
-
-            <div class="banner-meta">
-
-                <span>
-
-                    <strong>Client:</strong>
-
-                    {{ problem.client.name }}
-
-                </span>
-
-                <span>
-
-                    <strong>Workspace:</strong>
-
-                    {{ workspace.name }}
-
-                </span>
-
-                <span>
-
-                    <strong>Project:</strong>
-
-                    #{{ problem.id }}
-
-                </span>
-
-            </div>
-
-        </div>
-
-        <div class="layout">
-
-            <!-- Skill Editor -->
-
-            <main>
-
-                <div class="card">
-
-                    <h2>Edit Project Skill File</h2>
-
-                    <div class="notice">
-
-                        Lessons from approved bug fixes
-                        are automatically added here.
-
-                        You can review, edit, remove or
-                        add project-specific guidelines.
-
-                    </div>
-
-                    <form method="POST"
-                          id="skill-form">
-
-                        {% csrf_token %}
-
-                        <input type="hidden"
-                               name="version"
-                               value="{{ skill_version }}">
-
-                        <label for="content"
-                               class="editor-label">
-
-                            SKILL.md Content
-
-                        </label>
-
-                        <textarea
-                            id="content"
-                            name="content"
-                            class="skill-editor"
-                            maxlength="50000"
-                            required
-                            spellcheck="false"
-                        >{{ skill.content }}</textarea>
-
-                        <div class="editor-footer">
-
-                            <span class="character-count"
-                                  id="character-count">
-
-                                0 characters
-
-                            </span>
-
-                            <button type="submit"
-                                    class="btn btn-success">
-
-                                Save Skill File
-
-                            </button>
-
-                        </div>
-
-                    </form>
-
-                </div>
-
-            </main>
-
-            <!-- Sidebar -->
-
-            <aside>
-
-                <div class="card">
-
-                    <h2>Skill File Details</h2>
-
-                    <div class="meta-row">
-
-                        <span>File Name</span>
-
-                        <strong>SKILL.md</strong>
-
-                    </div>
-
-                    <div class="meta-row">
-
-                        <span>Storage</span>
-
-                        <strong>PostgreSQL</strong>
-
-                    </div>
-
-                    <div class="meta-row">
-
-                        <span>Project ID</span>
-
-                        <strong>#{{ problem.id }}</strong>
-
-                    </div>
-
-                    <div class="meta-row">
-
-                        <span>Created At</span>
-
-                        <strong>
-
-                            {{ skill.created_at|date:"d M Y, h:i A" }}
-
-                        </strong>
-
-                    </div>
-
-                    <div class="meta-row">
-
-                        <span>Last Updated</span>
-
-                        <strong>
-
-                            {{ skill.updated_at|date:"d M Y, h:i A" }}
-
-                        </strong>
-
-                    </div>
-
-                </div>
-
-                <div class="card">
-
-                    <h2>Learning Workflow</h2>
-
-                    <div class="workflow-step">
-
-                        <span class="step-number">1</span>
-
-                        <div>
-
-                            <h3>Report Bug</h3>
-
-                            <p>
-
-                                Consultant reports a
-                                development issue.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="workflow-step">
-
-                        <span class="step-number">2</span>
-
-                        <div>
-
-                            <h3>AI Fixes Bug</h3>
-
-                            <p>
-
-                                AI proposes a fix and
-                                generates a lesson.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="workflow-step">
-
-                        <span class="step-number">3</span>
-
-                        <div>
-
-                            <h3>Human Approval</h3>
-
-                            <p>
-
-                                Consultant verifies and
-                                approves the proposed fix.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="workflow-step">
-
-                        <span class="step-number">4</span>
-
-                        <div>
-
-                            <h3>Save Lesson</h3>
-
-                            <p>
-
-                                Approved lessons are added
-                                to the project skill file.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="workflow-step">
-
-                        <span class="step-number">5</span>
-
-                        <div>
-
-                            <h3>Reuse Knowledge</h3>
-
-                            <p>
-
-                                Future AI runs will use
-                                project-specific lessons.
-
-                            </p>
-
-                        </div>
-
-                    </div>
-
-                    <div class="notice notice-warning">
-
-                        Automatic reading of lessons
-                        by future AI runs will be
-                        connected in the next step.
-
-                        Do not include passwords,
-                        API keys or confidential data.
-
-                    </div>
-
-                </div>
-
-            </aside>
-
-        </div>
-
-    </div>
-
-    <script>
-
-        const editor =
-            document.getElementById("content");
-
-        const counter =
-            document.getElementById("character-count");
-
-        const form =
-            document.getElementById("skill-form");
-
-        function updateCharacterCount() {
-
-            counter.textContent =
-                editor.value.length.toLocaleString() +
-                " / 50,000 characters";
-
-        }
-
-        editor.addEventListener(
-            "input",
-            updateCharacterCount
-        );
-
-        updateCharacterCount();
-
-        form.addEventListener("submit", function (event) {
-
-            if (!editor.value.trim()) {
-
-                event.preventDefault();
-
-                alert(
-                    "The skill document cannot be empty."
-                );
-
-                editor.focus();
-
-                return;
+                counter.textContent =
+                    editor.value.length.toLocaleString() +
+                    " / 50,000 characters";
 
             }
 
-            if (form.dataset.submitting === "true") {
+            editor.addEventListener(
+                "input",
+                updateCharacterCount
+            );
 
-                event.preventDefault();
+            updateCharacterCount();
 
-                return;
+            form.addEventListener("submit", function (event) {
 
-            }
+                if (!editor.value.trim()) {
 
-            form.dataset.submitting = "true";
+                    event.preventDefault();
 
-            const button =
-                form.querySelector("button[type='submit']");
+                    alert(
+                        "The skill document cannot be empty."
+                    );
 
-            button.disabled = true;
+                    editor.focus();
 
-            button.textContent = "Saving...";
+                    return;
 
-        });
+                }
 
-        window.addEventListener("pageshow", function (event) {
+                if (form.dataset.submitting === "true") {
 
-            if (event.persisted) {
+                    event.preventDefault();
 
-                window.location.reload();
+                    return;
 
-            }
+                }
 
-        });
+                form.dataset.submitting = "true";
 
-    </script>
+                const button =
+                    form.querySelector("button[type='submit']");
 
+                button.disabled = true;
+
+                button.textContent = "Saving...";
+
+            });
+
+            window.addEventListener("pageshow", function (event) {
+
+                if (event.persisted) {
+
+                    window.location.reload();
+
+                }
+
+            });
+
+        </script>
+    </main>
 </body>
-
 </html>

@@ -23,12 +23,35 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 
 # SECURITY WARNING: keep the secret key used in production secret!
 SECRET_KEY = os.getenv('DJANGO_SECRET_KEY')
-# SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.getenv('DJANGO_DEBUG', 'False').lower() == 'true'
-ALLOWED_HOSTS = os.getenv(
-    'DJANGO_ALLOWED_HOSTS',
-    '127.0.0.1,localhost'
-).split(',')
+PRODUCTION = (
+    os.getenv('DJANGO_PRODUCTION', 'False').lower() == 'true'
+    or os.getenv('VERCEL') == '1'
+)
+DEBUG = not PRODUCTION and os.getenv('DJANGO_DEBUG', 'False').lower() == 'true'
+SIGNUP_ENABLED = os.getenv(
+    'DJANGO_SIGNUP_ENABLED', 'False' if PRODUCTION else 'True'
+).lower() == 'true'
+
+
+def environment_list(name, default=''):
+    return [value.strip() for value in os.getenv(name, default).split(',') if value.strip()]
+
+
+ALLOWED_HOSTS = environment_list(
+    'DJANGO_ALLOWED_HOSTS', '' if PRODUCTION else '127.0.0.1,localhost'
+)
+CSRF_TRUSTED_ORIGINS = environment_list('DJANGO_CSRF_TRUSTED_ORIGINS')
+
+if PRODUCTION:
+    SECURE_SSL_REDIRECT = True
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    # Start with host-only HSTS for the demonstration. Leave preload disabled.
+    SECURE_HSTS_SECONDS = 3600
+    SECURE_HSTS_INCLUDE_SUBDOMAINS = False
+    SECURE_HSTS_PRELOAD = False
+    if os.getenv('DJANGO_TRUST_PROXY_SSL_HEADER', 'False').lower() == 'true':
+        SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 
 # Application definition
@@ -123,6 +146,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field

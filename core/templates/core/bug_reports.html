@@ -1,28 +1,114 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Bug Reports | BuildPilot</title>
-
     <style>
-        * {
+        * { box-sizing: border-box; }
+        body {
             margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
         }
 
-        body {
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f7fc;
+            background: #f4f6fa;
             color: #1e293b;
             padding: 30px;
             min-height: 100vh;
         }
 
-        .container {
+        .workflow-container {
             max-width: 1400px;
             margin: auto;
         }
@@ -55,11 +141,10 @@
             text-decoration: none;
             font-size: 14px;
             font-weight: 600;
-            transition: 0.2s;
         }
 
         .btn-primary {
-            background: #2563eb;
+            background: #2256bd;
             color: white;
         }
 
@@ -69,7 +154,7 @@
 
         .btn-outline {
             background: white;
-            color: #2563eb;
+            color: #2256bd;
             border: 1px solid #bfdbfe;
         }
 
@@ -78,10 +163,9 @@
         }
 
         .project-info {
-            background: linear-gradient(
-                135deg, #1e40af, #2563eb
-            );
-            color: white;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            color: #23364d;
             padding: 25px;
             border-radius: 14px;
             margin-bottom: 25px;
@@ -93,7 +177,7 @@
         }
 
         .project-info p {
-            color: #dbeafe;
+            color: #52647a;
             font-size: 14px;
             line-height: 1.7;
             overflow-wrap: anywhere;
@@ -121,7 +205,6 @@
             border: 1px solid #e2e8f0;
             border-radius: 12px;
             padding: 20px;
-            box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
         }
 
         .stat-card p {
@@ -136,7 +219,7 @@
         }
 
         .stat-total {
-            border-top: 4px solid #2563eb;
+            border-top: 4px solid #2256bd;
         }
 
         .stat-reported {
@@ -191,8 +274,7 @@
             border: 1px solid #e2e8f0;
             border-radius: 12px;
             padding: 22px;
-            box-shadow: 0 4px 12px rgba(15, 23, 42, 0.04);
-            transition: 0.2s;
+
             display: flex;
             flex-direction: column;
             min-width: 0;
@@ -200,7 +282,6 @@
 
         .bug-card:hover {
             border-color: #93c5fd;
-            box-shadow: 0 6px 18px rgba(37, 99, 235, 0.08);
         }
 
         .bug-header {
@@ -319,7 +400,7 @@
             width: 70px;
             height: 70px;
             background: #eff6ff;
-            color: #2563eb;
+            color: #2256bd;
             border-radius: 50%;
             display: flex;
             align-items: center;
@@ -341,31 +422,9 @@
             margin-bottom: 22px;
         }
 
-        .message {
-            padding: 14px 18px;
-            border-radius: 8px;
-            margin-bottom: 15px;
-            font-size: 14px;
-            background: #eff6ff;
-            color: #1e40af;
-            border: 1px solid #bfdbfe;
-        }
-
-        .message.success {
-            background: #f0fdf4;
-            color: #166534;
-            border-color: #bbf7d0;
-        }
-
-        .message.error {
-            background: #fef2f2;
-            color: #b91c1c;
-            border-color: #fecaca;
-        }
-
         @media (max-width: 600px) {
 
-            body {
+            .workflow-page {
                 padding: 15px;
             }
 
@@ -400,224 +459,236 @@
                 text-align: center;
             }
         }
+
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
     </style>
 </head>
-
 <body>
-
-    <div class="container">
-
-        <!-- Page Header -->
-        <div class="header">
-
-            <div>
-                <h1>Bug Reports</h1>
-
-                <p>
-                    Track reported issues, AI fixes,
-                    and human review progress.
-                </p>
-            </div>
-
-            <a href="{% url 'task_board' problem.id %}"
-               class="btn btn-outline">
-                &larr; Back to Task Board
-            </a>
-
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
         </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-        <!-- Django Messages -->
-        {% if messages %}
+            <!-- Page Header -->
+            <div class="header">
 
-            {% for message in messages %}
+                <div>
+                    <h1>Bug Reports</h1>
 
-                <div class="message {{ message.tags }}">
-                    {{ message }}
+                    <p>
+                        Track reported issues, AI fixes,
+                        and human review progress.
+                    </p>
                 </div>
-
-            {% endfor %}
-
-        {% endif %}
-
-        <!-- Project Information -->
-        <div class="project-info">
-
-            <h2>{{ problem.client.name }}</h2>
-
-            <p>{{ problem.description }}</p>
-
-            <div class="project-meta">
-
-                <span>
-                    <strong>Workspace:</strong>
-                    {{ workspace.name }}
-                </span>
-
-                <span>
-                    <strong>Project ID:</strong>
-                    #{{ problem.id }}
-                </span>
-
-            </div>
-
-        </div>
-
-        <!-- Bug Statistics -->
-        <div class="stats-grid">
-
-            <div class="stat-card stat-total">
-                <p>Total Bugs</p>
-                <h2>{{ total_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-reported">
-                <p>Reported</p>
-                <h2>{{ reported_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-ready">
-                <p>Ready for AI</p>
-                <h2>{{ ready_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-fixing">
-                <p>AI Fixing</p>
-                <h2>{{ fixing_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-review">
-                <p>Needs Human Check</p>
-                <h2>{{ review_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-resolved">
-                <p>Resolved</p>
-                <h2>{{ resolved_bugs }}</h2>
-            </div>
-
-            <div class="stat-card stat-sent-back">
-                <p>Sent Back</p>
-                <h2>{{ sent_back_bugs }}</h2>
-            </div>
-
-        </div>
-
-        <!-- Bug Reports Section -->
-        <div class="section-heading">
-
-            <h2>Project Bug Reports</h2>
-
-            <p>
-                Review reported issues and monitor
-                their resolution progress.
-            </p>
-
-        </div>
-
-        {% if bugs %}
-
-            <div class="bug-grid">
-
-                {% for bug in bugs %}
-
-                    <div class="bug-card">
-
-                        <div class="bug-header">
-
-                            <span class="bug-id">
-                                BUG #{{ bug.id }}
-                            </span>
-
-                            <span class="status status-{{ bug.status }}">
-                                {{ bug.get_status_display }}
-                            </span>
-
-                        </div>
-
-                        <h3>{{ bug.title }}</h3>
-
-                        <div class="task-label">
-
-                            <strong>
-                                Task #{{ bug.task.task_order }}
-                            </strong>
-
-                            <br>
-
-                            {{ bug.task.title }}
-
-                        </div>
-
-                        <div class="bug-description">
-
-                            <h4>Expected Behavior</h4>
-
-                            <p>
-                                {{ bug.expected_behavior|truncatechars:150 }}
-                            </p>
-
-                        </div>
-
-                        <div class="bug-description">
-
-                            <h4>Actual Behavior</h4>
-
-                            <p>
-                                {{ bug.actual_behavior|truncatechars:150 }}
-                            </p>
-
-                        </div>
-
-                        <div class="bug-footer">
-
-                            <span class="bug-date">
-                                {{ bug.created_at|date:"d M Y, h:i A" }}
-                            </span>
-
-                            <a href="{% url 'bug_detail' problem.id bug.id %}"
-                               class="btn btn-primary">
-                                View Details &rarr;
-                            </a>
-
-                        </div>
-
-                    </div>
-
-                {% endfor %}
-
-            </div>
-
-        {% else %}
-
-            <!-- Empty State -->
-            <div class="empty-state">
-
-                <div class="empty-icon"
-                     aria-hidden="true">
-                    &#10003;
-                </div>
-
-                <h3>No Bugs Reported Yet</h3>
-
-                <p>
-                    There are currently no bug reports
-                    for this project.
-                    <br>
-                    Return to the Task Board to report
-                    an issue against a development task.
-                </p>
 
                 <a href="{% url 'task_board' problem.id %}"
-                   class="btn btn-primary">
-                    Go to Task Board
+                   class="btn btn-outline">
+                    &larr; Back to Task Board
                 </a>
 
             </div>
 
-        {% endif %}
+            <!-- Django Messages -->
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
 
-    </div>
+            <!-- Project Information -->
+            <div class="project-info">
 
+                <h2>{{ problem.client.name }}</h2>
+
+                <p>{{ problem.description }}</p>
+
+                <div class="project-meta">
+
+                    <span>
+                        <strong>Workspace:</strong>
+                        {{ workspace.name }}
+                    </span>
+
+                    <span>
+                        <strong>Project ID:</strong>
+                        #{{ problem.id }}
+                    </span>
+
+                </div>
+
+            </div>
+
+            <!-- Bug Statistics -->
+            <div class="stats-grid">
+
+                <div class="stat-card stat-total">
+                    <p>Total Bugs</p>
+                    <h2>{{ total_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-reported">
+                    <p>Reported</p>
+                    <h2>{{ reported_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-ready">
+                    <p>Ready for AI</p>
+                    <h2>{{ ready_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-fixing">
+                    <p>AI Fixing</p>
+                    <h2>{{ fixing_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-review">
+                    <p>Needs Human Check</p>
+                    <h2>{{ review_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-resolved">
+                    <p>Resolved</p>
+                    <h2>{{ resolved_bugs }}</h2>
+                </div>
+
+                <div class="stat-card stat-sent-back">
+                    <p>Sent Back</p>
+                    <h2>{{ sent_back_bugs }}</h2>
+                </div>
+
+            </div>
+
+            <!-- Bug Reports Section -->
+            <div class="section-heading">
+
+                <h2>Project Bug Reports</h2>
+
+                <p>
+                    Review reported issues and monitor
+                    their resolution progress.
+                </p>
+
+            </div>
+
+            {% if bugs %}
+
+                <div class="bug-grid">
+
+                    {% for bug in bugs %}
+
+                        <div class="bug-card">
+
+                            <div class="bug-header">
+
+                                <span class="bug-id">
+                                    BUG #{{ bug.id }}
+                                </span>
+
+                                <span class="status status-{{ bug.status }}">
+                                    {{ bug.get_status_display }}
+                                </span>
+
+                            </div>
+
+                            <h3>{{ bug.title }}</h3>
+
+                            <div class="task-label">
+
+                                <strong>
+                                    Task #{{ bug.task.task_order }}
+                                </strong>
+
+                                <br>
+
+                                {{ bug.task.title }}
+
+                            </div>
+
+                            <div class="bug-description">
+
+                                <h4>Expected Behavior</h4>
+
+                                <p>
+                                    {{ bug.expected_behavior|truncatechars:150 }}
+                                </p>
+
+                            </div>
+
+                            <div class="bug-description">
+
+                                <h4>Actual Behavior</h4>
+
+                                <p>
+                                    {{ bug.actual_behavior|truncatechars:150 }}
+                                </p>
+
+                            </div>
+
+                            <div class="bug-footer">
+
+                                <span class="bug-date">
+                                    {{ bug.created_at|date:"d M Y, h:i A" }}
+                                </span>
+
+                                <a href="{% url 'bug_detail' problem.id bug.id %}"
+                                   class="btn btn-primary">
+                                    View Details &rarr;
+                                </a>
+
+                            </div>
+
+                        </div>
+
+                    {% endfor %}
+
+                </div>
+
+            {% else %}
+
+                <!-- Empty State -->
+                <div class="empty-state">
+
+                    <div class="empty-icon"
+                         aria-hidden="true">
+                        &#10003;
+                    </div>
+
+                    <h3>No Bugs Reported Yet</h3>
+
+                    <p>
+                        There are currently no bug reports
+                        for this project.
+                        <br>
+                        Return to the Task Board to report
+                        an issue against a development task.
+                    </p>
+
+                    <a href="{% url 'task_board' problem.id %}"
+                       class="btn btn-primary">
+                        Go to Task Board
+                    </a>
+
+                </div>
+
+            {% endif %}
+
+        </div>
+    </main>
 </body>
-
 </html>

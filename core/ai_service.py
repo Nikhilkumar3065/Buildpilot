@@ -2,6 +2,8 @@
 import os
 import json
 import requests
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from time import monotonic
 
 from .run_log import changed_paths, record_step
@@ -16,55 +18,199 @@ load_dotenv()
 OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
 
 API_URL = "https://openrouter.ai/api/v1/chat/completions"
-MODEL_NAME = "openrouter/free"
+MODEL_NAME = "nvidia/nemotron-3.5-super-vl:free"
 
 
 MAX_AI_REQUESTS = 12
 MAX_TOOL_CALLS = 20
 
 
-class AIQuotaExceeded(RuntimeError):
+class AIProviderError(RuntimeError):
+    # Messages on this exception are safe to show to users.
     pass
 
 
-def request_completion(headers, payload):
-    started = monotonic()
-    try:
-        response = requests.post(API_URL, headers=headers, json=payload, timeout=60)
-        if response.status_code == 429:
-            raise AIQuotaExceeded("OpenRouter quota or rate limit reached. Check quota before retrying.")
-        if not response.ok:
-            raise RuntimeError(f"OpenRouter HTTP {response.status_code}")
-        message = response.json()["choices"][0]["message"]
-    except Exception as error:
-        record_step("ai", "OpenRouter completion", started, error=type(error).__name__)
-        raise
-    record_step("ai", "OpenRouter completion", started,
-                outputs={"requested_tools": len(message.get("tool_calls") or [])})
-    return message
+class AIQuotaExceeded(AIProviderError):
+    pass
 
+
+def quota_message(response):
+    message = "The OpenRouter free AI quota is exhausted or temporarily rate limited."
+    headers = {name.lower(): value for name, value in (getattr(response, "headers", None) or {}).items()}
+    try:
+        metadata = response.json().get("error", {}).get("metadata", {})
+        headers.update({
+            name.lower(): value for name, value in metadata.get("headers", {}).items()
+            if name.lower() not in headers
+        })
+    except (AttributeError, TypeError, ValueError):
+        pass
+
+    for name in ("x-ratelimit-reset", "retry-after"):
+        value = headers.get(name)
+        if isinstance(value, bool) or not isinstance(value, (str, int, float)):
+            continue
+        try:
+            try:
+                number = float(value)
+            except ValueError:
+                try:
+                    reset = parsedate_to_datetime(value)
+                except ValueError:
+                    reset = datetime.fromisoformat(value)
+            else:
+                if name == "retry-after":
+                    reset = datetime.now(timezone.utc) + timedelta(seconds=max(0, number))
+                else:
+                    reset = datetime.fromtimestamp(
+                        number / 1000 if number >= 100_000_000_000 else number, timezone.utc,
+                    )
+            if reset.tzinfo is None:
+                reset = reset.replace(tzinfo=timezone.utc)
+        except (TypeError, ValueError, OverflowError, OSError):
+            continue
+        reset_time = reset.astimezone(timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+        label = "Quota reset" if name == "x-ratelimit-reset" else "Try again after"
+        return f"{message} {label}: {reset_time}."
+    return f"{message} Try again later."
+
+
+def openrouter_headers():
+    if not OPENROUTER_API_KEY:
+        raise AIProviderError("The OpenRouter API key is missing. Ask your administrator to configure it.")
+    return {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+    }
+
+
+def request_completion(headers, payload):
+    payload = {
+        **payload,
+        "model": MODEL_NAME,
+        "max_tokens": 8192,
+        "provider": {
+            "require_parameters": True,
+            "max_price": {
+                "prompt": 0,
+                "completion": 0
+            }
+        },
+    }
+
+    started = monotonic()
+
+    try:
+        try:
+            response = requests.post(
+                API_URL,
+                headers=headers,
+                json=payload,
+                timeout=120
+            )
+
+        except requests.Timeout:
+            raise AIProviderError(
+                "OpenRouter took too long to respond. Please try again."
+            ) from None
+
+        except requests.RequestException:
+            raise AIProviderError(
+                "BuildPilot could not reach OpenRouter. Please try again."
+            ) from None
+
+        if response.status_code == 429:
+            raise AIQuotaExceeded(quota_message(response))
+
+        if response.status_code in (401, 403):
+            raise AIProviderError(
+                "OpenRouter rejected the API credentials or access. "
+                "Ask your administrator to check the API key."
+            )
+
+        if not response.ok:
+            raise AIProviderError(
+                "OpenRouter could not complete this request. Please try again."
+            )
+
+        try:
+            data = response.json()
+            if not isinstance(data, dict):
+                raise ValueError
+            if data.get("error"):
+                raise AIProviderError(
+                    "OpenRouter could not complete this request. Please try again."
+                )
+
+            choices = data.get("choices")
+
+            if not isinstance(choices, list) or not choices:
+                raise ValueError
+
+            choice = choices[0]
+
+            if not isinstance(choice, dict):
+                raise TypeError
+
+            message = choice.get("message")
+
+            if not isinstance(message, dict):
+                raise TypeError
+
+            calls = message.get("tool_calls") or []
+
+            if not isinstance(calls, list):
+                raise TypeError
+
+            content = message.get("content")
+
+            if not calls and (not isinstance(content, str) or not content.strip()):
+                raise AIProviderError("OpenRouter returned an empty response. Please try again.")
+
+        except (TypeError, ValueError):
+            raise AIProviderError(
+                "OpenRouter returned an unusable response. Please try again."
+            ) from None
+
+    except AIProviderError as error:
+        record_step(
+            "ai",
+            "OpenRouter completion",
+            started,
+            error=type(error).__name__
+        )
+
+        raise
+
+    record_step(
+        "ai",
+        "OpenRouter completion",
+        started,
+        outputs={
+            "requested_tools": len(calls)
+        }
+    )
+
+    return message
 
 # ==========================================
 # GENERAL AI RESPONSE
 # ==========================================
 
-def get_ai_response(messages):
+def get_ai_response(messages, *, json_output=False):
 
-    if not OPENROUTER_API_KEY:
-        raise ValueError("OpenRouter API key is missing.")
-
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
+    headers = openrouter_headers()
     payload = {
-        "model": MODEL_NAME,
         "messages": messages,
         "temperature": 0.7,
     }
+    if json_output:
+        payload["response_format"] = {"type": "json_object"}
 
-    return request_completion(headers, payload)["content"]
+    content = request_completion(headers, payload).get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise AIProviderError("OpenRouter returned an empty response. Please try again.")
+    return content
 
 
 # ==========================================
@@ -89,9 +235,7 @@ def run_ai_build(
         Authorized source branch and pull request target.
     """
 
-    if not OPENROUTER_API_KEY:
-        raise ValueError("OpenRouter API key is missing.")
-
+    headers = openrouter_headers()
     if required_branch is None:
         raise ValueError(
             "An assigned AI branch is required."
@@ -121,6 +265,7 @@ def run_ai_build(
     total_tool_calls = 0
 
     tool_results = []
+    repository_reads = {}
 
     # Select tools allowed for this AI run.
 
@@ -135,15 +280,9 @@ def run_ai_build(
         for tool in active_tools
     }
 
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-    }
-
     max_tool_calls = min(max_tool_calls, MAX_TOOL_CALLS)
     for _ in range(min(max_requests, MAX_AI_REQUESTS)):
         payload = {
-            "model": MODEL_NAME,
             "messages": conversation,
             "tools": active_tools,
             "tool_choice": "auto",
@@ -198,6 +337,8 @@ def run_ai_build(
         for tool_call in tool_calls:
             started = monotonic()
             arguments = {}
+            read_key = None
+            reused_read = False
 
             total_tool_calls += 1
 
@@ -287,17 +428,32 @@ def run_ai_build(
                             "AI cannot read an "
                             "unauthorized branch."
                         )
+                    read_arguments = {**arguments, "branch": requested_branch}
+                    if tool_name == "list_files":
+                        read_arguments.setdefault("directory", "")
+                    read_key = (tool_name, requested_branch, json.dumps(read_arguments, sort_keys=True))
 
                 # ==========================================
                 # EXECUTE PERMITTED GITHUB TOOL
                 # ==========================================
 
-                tool_result = execute_tool(
-                    tool_name=tool_name,
-                    arguments=arguments,
-                    required_branch=required_branch,
-                    base_branch=base_branch
-                )
+                if read_key in repository_reads:
+                    tool_result = repository_reads[read_key]
+                    reused_read = True
+                else:
+                    tool_result = execute_tool(
+                        tool_name=tool_name,
+                        arguments=arguments,
+                        required_branch=required_branch,
+                        base_branch=base_branch,
+                    )
+                    if read_key:
+                        repository_reads[read_key] = tool_result
+                    if tool_name in {"create_branch", "commit_and_push"}:
+                        repository_reads = {
+                            key: value for key, value in repository_reads.items()
+                            if key[1] != required_branch
+                        }
 
                 # Store successful execution results.
 
@@ -339,6 +495,8 @@ def run_ai_build(
             }
             outcome = tool_results[-1]
             outputs = {"completed": outcome["success"]}
+            if reused_read:
+                outputs["reused_read"] = True
             if outcome["success"] and tool_name == "commit_and_push":
                 outputs["files_changed"] = len(changed_paths([outcome]))
             if outcome["success"] and tool_name == "open_pull_request":
@@ -438,7 +596,7 @@ def generate_tasks_from_plan(plan_content):
         }
     ]
 
-    response = get_ai_response(messages)
+    response = get_ai_response(messages, json_output=True)
 
     try:
 
@@ -450,7 +608,7 @@ def generate_tasks_from_plan(plan_content):
             "AI returned an invalid task format. Please try again."
         )
 
-    tasks = data.get("tasks")
+    tasks = data.get("tasks") if isinstance(data, dict) else None
 
     if not isinstance(tasks, list) or not tasks:
 
@@ -786,9 +944,7 @@ def run_ai_bug_fix(
 
     try:
 
-        summary_response = get_ai_response(
-            summary_messages
-        )
+        summary_response = get_ai_response(summary_messages, json_output=True)
 
         summary_data = json.loads(summary_response)
 
@@ -826,6 +982,9 @@ def run_ai_bug_fix(
                 "AI did not generate a valid lesson. "
                 "Human review is required."
             )
+
+    except AIProviderError as error:
+        summary_warning = f"The fix is saved for review. The AI summary could not be generated. {error}"
 
     except Exception:
 

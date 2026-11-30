@@ -1,37 +1,145 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BuildPilot - Technical Plan</title>
-
     <style>
-        * {
-            box-sizing: border-box;
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
         }
 
-        body {
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .form { display: grid; gap: 1rem; justify-items: start; }
+        .form .field, .form .alert { width: 100%; min-width: 0; }
+        .field { display: grid; gap: .3rem; }
+        .form label { color: #112744; font-size: .925rem; font-weight: 700; }
+        .form input:not([type="hidden"]), .form select, .form textarea {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            padding: .55rem .7rem;
+            border: 1px solid #b8c6d8;
+            border-radius: 7px;
+            background: #fff;
+            color: #23364d;
+            font: inherit;
+        }
+        .form textarea { resize: vertical; }
+        .form [aria-invalid="true"] { border-color: #a02534; }
+        .helptext { color: #52647a; font-size: .85rem; }
+        .helptext ul { margin: 0; padding-left: 1.2rem; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f6fb;
+            background: #f4f6fa;
             margin: 0;
             padding: 30px;
             color: #333;
         }
 
-        .container {
+        .workflow-container {
             width: 100%;
             max-width: 1000px;
             margin: auto;
             background: white;
             padding: 30px;
             border-radius: 12px;
-            box-shadow: 0 3px 15px rgba(0, 0, 0, 0.06);
         }
 
         h1, h2, h3, h4 {
-            color: #243b64;
+            color: #112744;
         }
 
         h1 {
@@ -111,7 +219,7 @@
         .plan-content h2,
         .plan-content h3,
         .plan-content h4 {
-            color: #243b64;
+            color: #112744;
             margin-top: 22px;
             margin-bottom: 12px;
         }
@@ -146,7 +254,7 @@
 
         .plan-content th {
             background: #eef3ff;
-            color: #243b64;
+            color: #112744;
         }
 
         .plan-content pre {
@@ -185,11 +293,11 @@
         }
 
         @media (max-width: 600px) {
-            body {
+            .workflow-page {
                 padding: 12px;
             }
 
-            .container {
+            .workflow-container {
                 padding: 18px;
             }
 
@@ -197,130 +305,174 @@
                 padding: 14px;
             }
         }
+
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
+        .errorlist { color: #a02534; padding-left: 20px; }
     </style>
 </head>
-
 <body>
-
-<div class="container">
-
-    <h1>BuildPilot</h1>
-
-    <h2>Technical Plan</h2>
-
-    <p>
-        <strong>Client:</strong>
-        {{ problem.client.name }}
-    </p>
-
-    <p>
-        <strong>Problem:</strong>
-        {{ problem.description }}
-    </p>
-
-    {% if error %}
-        <p class="error">{{ error }}</p>
-    {% endif %}
-
-    {% if plan %}
-
-        <div class="status">
-            <strong>Status:</strong>
-            {{ plan.get_status_display }}
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
         </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-        {% if plan.status == 'approved' %}
+            <h1>Technical Plan</h1>
 
-            <p class="approved">
-                Technical Plan Approved
+            <p>
+                <strong>Client:</strong>
+                {{ problem.client.name }}
             </p>
-            <a href="{% url 'task_board' problem.id %}">
-    Open Task Board
-</a>
 
-            <h3>Approved Technical Plan</h3>
+            <p>
+                <strong>Problem:</strong>
+                {{ problem.description }}
+            </p>
 
-            <div class="plan-content">
-                {{ plan_html|safe }}
-            </div>
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
 
-        {% else %}
+            {% if plan %}
 
-            <h3>Review Technical Plan</h3>
-
-            <h4>Formatted Preview</h4>
-
-            <div class="plan-content">
-                {{ plan_html|safe }}
-            </div>
-
-            <h4>Edit Technical Plan</h4>
-
-            <form method="POST">
-                {% csrf_token %}
-
-                <div class="section">
-                    {{ form.content }}
+                <div class="status">
+                    <strong>Status:</strong>
+                    {{ plan.get_status_display }}
                 </div>
 
-                <div class="button-group">
+                {% if plan.status == 'approved' %}
 
-                    <button type="submit">
-                        Save Technical Plan
+                    <p class="approved">
+                        Technical Plan Approved
+                    </p>
+                    <a href="{% url 'task_board' problem.id %}">
+            Open Task Board
+        </a>
+
+                    <h3>Approved Technical Plan</h3>
+
+                    <div class="plan-content">
+                        {{ plan_html|safe }}
+                    </div>
+
+                {% else %}
+
+                    <h3>Review Technical Plan</h3>
+
+                    <h4>Formatted Preview</h4>
+
+                    <div class="plan-content">
+                        {{ plan_html|safe }}
+                    </div>
+
+                    <h4>Edit Technical Plan</h4>
+
+                    <form class="form" method="POST" data-submit-once>
+                        {% csrf_token %}
+
+                        <div class="field">
+                            <label for="{{ form.content.id_for_label }}">Technical plan content</label>
+                            {{ form.content }}
+                            {% if form.content.help_text %}
+                                <div class="helptext" id="{{ form.content.auto_id }}_helptext">{{ form.content.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.content.errors }}
+                        </div>
+
+                        <div class="button-group">
+
+                            <button class="button primary" type="submit">
+                                Save Technical Plan
+                            </button>
+
+                        </div>
+                    </form>
+
+                    <form class="form" method="POST" data-submit-once>
+                        {% csrf_token %}
+
+                        <input
+                            type="hidden"
+                            name="action"
+                            value="approve"
+                        >
+
+                        <button
+                            type="submit"
+                            class="button primary"
+                        >
+                            Approve Technical Plan
+                        </button>
+                    </form>
+
+                {% endif %}
+
+            {% else %}
+
+                <p>
+                    No technical plan has been generated yet.
+                </p>
+
+                <form class="form" method="POST" data-submit-once>
+                    {% csrf_token %}
+
+                    <input
+                        type="hidden"
+                        name="action"
+                        value="generate"
+                    >
+
+                    <button class="button primary" type="submit">
+                        Generate Technical Plan with AI
                     </button>
+                </form>
 
-                </div>
-            </form>
+            {% endif %}
 
-            <form method="POST">
-                {% csrf_token %}
-
-                <input
-                    type="hidden"
-                    name="action"
-                    value="approve"
-                >
-
-                <button
-                    type="submit"
-                    class="approve-button"
-                >
-                    Approve Technical Plan
-                </button>
-            </form>
-
-        {% endif %}
-
-    {% else %}
-
-        <p>
-            No technical plan has been generated yet.
-        </p>
-
-        <form method="POST">
-            {% csrf_token %}
-
-            <input
-                type="hidden"
-                name="action"
-                value="generate"
+            <a
+                href="{% url 'requirements' problem.id %}"
+                class="back-link"
             >
+                Back to Requirements
+            </a>
+            <a href="{% url 'problems' %}">Client Problems</a>
+            <a href="{% url 'home' %}">Dashboard</a>
 
-            <button type="submit">
-                Generate Technical Plan with AI
-            </button>
-        </form>
-
-    {% endif %}
-
-    <a
-        href="{% url 'requirements' problem.id %}"
-        class="back-link"
-    >
-        Back to Requirements
-    </a>
-
-</div>
-
+        </div>
+    </main>
+    <script>
+        document.querySelectorAll("form[data-submit-once]").forEach((form) => {
+            let submitted = false;
+            form.addEventListener("submit", (event) => {
+                if (submitted) {
+                    event.preventDefault();
+                    return;
+                }
+                submitted = true;
+                form.setAttribute("aria-busy", "true");
+            });
+            window.addEventListener("pageshow", () => {
+                submitted = false;
+                form.removeAttribute("aria-busy");
+            });
+        });
+    </script>
 </body>
 </html>

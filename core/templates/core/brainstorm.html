@@ -1,26 +1,123 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BuildPilot - Brainstorming</title>
     <style>
+        * { box-sizing: border-box; }
         body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
+        }
+
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f6fb;
+            background: #f4f6fa;
             margin: 0;
             padding: 30px;
         }
 
-        .container {
+        .workflow-container {
             max-width: 850px;
             margin: auto;
             background: white;
             padding: 25px;
             border-radius: 12px;
-            box-shadow: 0 3px 15px rgba(0,0,0,0.08);
         }
 
         h2 {
-            color: #243b64;
+            color: #112744;
         }
 
         .problem {
@@ -85,69 +182,150 @@
             cursor: pointer;
         }
 
+        .chat-actions {
+            display: flex;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: .65rem 1rem;
+            margin-top: 1rem;
+        }
+
+        .chat-actions p { margin: 0; }
+        .chat-actions form { margin: 0; }
+
+        textarea { min-width: 0; }
+
+        @media (max-width: 540px) {
+            .workflow-page { padding: 12px; }
+            .workflow-container { padding: 15px; }
+            .composer { flex-direction: column; }
+        }
+
         button:hover {
             background: #244681;
         }
+
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
     </style>
 </head>
 <body>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
+        </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-<div class="container">
+            <h1>Brainstorming</h1>
 
-    <h2>BuildPilot Brainstorming</h2>
+            <div class="problem">
+                <strong>Client:</strong> {{ problem.client.name }}
+                <br><br>
+                <strong>Problem:</strong>
+                <p>{{ problem.description }}</p>
+            </div>
 
-    <div class="problem">
-        <strong>Client:</strong> {{ problem.client.name }}
-        <br><br>
-        <strong>Problem:</strong>
-        <p>{{ problem.description }}</p>
-    </div>
-
-    <div class="chat-box">
-
-        {% for item in messages %}
-
-            <div class="message {{ item.sender }}">
-
-                <div class="sender">
-                    {% if item.sender == 'ai' %}
-                        BuildPilot AI
-                    {% else %}
-                        Consultant
-                    {% endif %}
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
                 </div>
+            {% endif %}
 
-                {{ item.message|linebreaksbr }}
+            <div class="chat-box">
+
+                {% for item in chat_messages %}
+
+                    <div class="message {{ item.sender }}">
+
+                        <div class="sender">
+                            {% if item.sender == 'ai' %}
+                                BuildPilot AI
+                            {% else %}
+                                Consultant
+                            {% endif %}
+                        </div>
+
+                        {{ item.message|linebreaksbr }}
+
+                    </div>
+
+                {% empty %}
+
+                    <p>Your brainstorming conversation has no messages yet.</p>
+
+                {% endfor %}
 
             </div>
 
-        {% empty %}
+            <form class="composer" method="post" data-submit-once>
+                {% csrf_token %}
+                <input type="hidden" name="latest_message" value="{{ latest_message }}">
 
-            <p>Starting your brainstorming conversation...</p>
+                <textarea
+                    name="message"
+                    aria-label="Your brainstorming message"
+                    rows="3"
+                    placeholder="Type your answer or add an idea..."
+                    required
+                >{{ draft }}</textarea>
 
-        {% endfor %}
+                <button class="button primary" type="submit">Send</button>
+            </form>
 
-    </div>
+        {% if can_retry %}
+            <div class="chat-actions">
+                <form method="post" data-submit-once>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="retry">
+                    <input type="hidden" name="latest_message" value="{{ latest_message }}">
+                    <button class="button primary" type="submit">Retry AI Reply</button>
+                </form>
+                {% if chat_messages %}<p>Your conversation is saved.</p>{% endif %}
+            </div>
+        {% endif %}
 
-    <form method="POST">
-        {% csrf_token %}
+        <hr>
 
-        <textarea
-            name="message"
-            rows="3"
-            placeholder="Type your answer or add an idea..."
-            required
-        ></textarea>
+        <nav class="chat-actions" aria-label="Project navigation">
+            <a href="{% url 'home' %}">Dashboard</a>
+            <a href="{% url 'problems' %}">Client Problems</a>
+        </nav>
 
-        <button type="submit">Send</button>
-    </form>
-
-<hr>
-
-<a href="{% url 'requirements' problem.id %}">
-    Generate / View Requirements Document
-</a>
-</div>
-
+        <a href="{% url 'requirements' problem.id %}">
+            Generate / View Requirements Document
+        </a>
+        </div>
+    </main>
+    <script>
+        document.querySelectorAll("form[data-submit-once]").forEach((form) => {
+            let submitted = false;
+            form.addEventListener("submit", (event) => {
+                if (submitted) {
+                    event.preventDefault();
+                    return;
+                }
+                submitted = true;
+                form.setAttribute("aria-busy", "true");
+            });
+            window.addEventListener("pageshow", () => {
+                submitted = false;
+                form.removeAttribute("aria-busy");
+            });
+        });
+    </script>
 </body>
 </html>

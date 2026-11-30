@@ -1,17 +1,16 @@
-from .ai_service import AIQuotaExceeded, MODEL_NAME
+from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
 from .run_log import observe_run, record_lessons
 import json
 import markdown
 import bleach
-from django.contrib.admin import action
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.forms import UserCreationForm
 from django.contrib.auth import login
+from django.conf import settings
 from django.db import transaction
-from django.http import HttpResponse
+from django.http import HttpResponse, HttpResponseForbidden
 from django.db.models import OuterRef, Subquery, Q
 from django.contrib.auth.decorators import login_required
-from urllib3 import request
 from .execution import claim_execution, execute_task, ready_tasks
 from .skill_service import save_bug_lesson,get_project_skill,get_project_lessons
 import requests
@@ -34,7 +33,6 @@ from .models import (
     BrainstormSession,
     BrainstormMessage,
     RequirementVersion,
-    RequirementDocument,
     TechnicalPlan,
     Task,
     BugReport,
@@ -47,6 +45,9 @@ from django.utils import timezone
 from django.contrib import messages
 from django.views.decorators.http import require_POST
 def signup(request):
+    if not settings.SIGNUP_ENABLED:
+        return HttpResponseForbidden("Account registration is closed for this demonstration.")
+
     if request.method == 'POST':
         form = UserCreationForm(request.POST)
         workspace_name = request.POST.get('workspace_name', '').strip()
@@ -170,112 +171,100 @@ def brainstorm(request, problem_id):
     if not problem:
         return redirect('problems')
 
-    session, created = BrainstormSession.objects.get_or_create(
-        workspace=workspace,
-        problem=problem
-    )
-
-    if request.method == 'POST':
-        consultant_message = request.POST.get(
-            'message', ''
-        ).strip()
-
-        if consultant_message:
-            BrainstormMessage.objects.create(
-                workspace=workspace,
-                session=session,
-                sender='consultant',
-                message=consultant_message
-            )
-
-            chat_history = [
-                {
-                    'role': 'system',
-                    'content': (
-                        'You are BuildPilot, an AI software consultant. '
-                        'Understand the client problem, ask questions '
-                        'one at a time, and suggest useful ideas. '
-                        'Do not ask multiple questions at once. '
-                        'Keep responses clear and beginner-friendly.'
-                    )
-                }
-            ]
-
-            for item in session.messages.order_by('created_at'):
-                chat_history.append({
-                    'role': (
-                        'assistant'
-                        if item.sender == 'ai'
-                        else 'user'
-                    ),
-                    'content': item.message
-                })
-
-            try:
-                ai_reply = get_ai_response(chat_history)
-
-                BrainstormMessage.objects.create(
-                    workspace=workspace,
-                    session=session,
-                    sender='ai',
-                    message=ai_reply
-                )
-
-            except Exception as error:
-                print("AI Error:", error)
-
-        return redirect('brainstorm', problem_id=problem.id)
-
-    # Ask the AI its first question
-    if not session.messages.exists():
-        initial_prompt = (
-            f"The client is {problem.client.name}. "
-            f"Their problem is: {problem.description}. "
-            "Start the brainstorming conversation. "
-            "Ask the consultant one important question "
-            "to understand the problem better."
+    with transaction.atomic():
+        Problem.objects.select_for_update().get(pk=problem.pk, workspace=workspace)
+        session, created = BrainstormSession.objects.get_or_create(
+            workspace=workspace, problem=problem,
         )
+    draft = ""
+    should_reply = created and request.method == "GET"
 
-        try:
-            ai_reply = get_ai_response([
-                {
-                    'role': 'system',
-                    'content': (
-                        'You are BuildPilot, an AI software consultant. '
-                        'Ask one question at a time and suggest useful ideas.'
+    if request.method == "POST":
+        is_retry = request.POST.get("action") == "retry"
+        submitted = request.POST.get("message", "")
+        text = submitted.strip()
+        expected = request.POST.get("latest_message")
+        with transaction.atomic():
+            BrainstormSession.objects.select_for_update().get(pk=session.pk)
+            latest = session.messages.order_by("-pk").first()
+            latest_id = str(latest.pk) if latest else ""
+            if expected is not None and expected != latest_id:
+                if not is_retry and text and (not latest or latest.message != text):
+                    draft = submitted
+                    messages.warning(request, "The conversation changed. Review your message and send it again.")
+            elif is_retry:
+                should_reply = latest is None or latest.sender == "consultant"
+            elif text:
+                if not latest or latest.sender != "consultant" or latest.message != text:
+                    BrainstormMessage.objects.create(
+                        workspace=workspace, session=session, sender="consultant", message=text,
                     )
-                },
-                {
-                    'role': 'user',
-                    'content': initial_prompt
-                }
-            ])
+                should_reply = True
 
-            BrainstormMessage.objects.create(
-                workspace=workspace,
-                session=session,
-                sender='ai',
-                message=ai_reply
-            )
+    if should_reply:
+        history = list(session.messages.order_by("pk"))
+        if not history or history[-1].sender == "consultant":
+            try:
+                reply = get_ai_response(brainstorm_prompt(problem, history))
+                with transaction.atomic():
+                    BrainstormSession.objects.select_for_update().get(pk=session.pk)
+                    latest_id = session.messages.order_by("-pk").values_list("pk", flat=True).first()
+                    if latest_id == (history[-1].pk if history else None):
+                        BrainstormMessage.objects.create(
+                            workspace=workspace, session=session, sender="ai", message=reply,
+                        )
+            except AIProviderError as error:
+                messages.error(request, str(error))
+            except Exception:
+                messages.error(request, "BuildPilot could not save an AI reply. Please try again.")
 
-        except Exception as error:
-            print("AI Error:", error)
+    if request.method == "POST" and not draft:
+        return redirect("brainstorm", problem_id=problem.pk)
 
-    messages = session.messages.order_by('created_at')
-
-    return render(request, 'core/brainstorm.html', {
-        'problem': problem,
-        'session': session,
-        'messages': messages
+    history = list(session.messages.order_by("pk"))
+    latest = history[-1] if history else None
+    return render(request, "core/brainstorm.html", {
+        "problem": problem,
+        "session": session,
+        "chat_messages": history,
+        "latest_message": latest.pk if latest else "",
+        "can_retry": latest is None or latest.sender == "consultant",
+        "draft": draft,
     })
 
+
+def brainstorm_prompt(problem, history):
+    context = f"Client: {problem.client.name}. Client problem: {problem.description}"
+    if not history:
+        context += " Start the conversation with one important question."
+    prompt = [
+        {
+            "role": "system",
+            "content": "You are a BuildPilot software consultant. Ask one clear question at a time and suggest practical ideas.",
+        },
+        {
+            "role": "user",
+            "content": context,
+        },
+    ]
+    prompt.extend({
+        "role": "assistant" if item.sender == "ai" else "user",
+        "content": item.message,
+    } for item in history)
+    return prompt
+
+
+class BrainstormingRequired(ValueError):
+    pass
+
+
 def generate_requirements_content(problem):
-    session = problem.brainstorm_sessions.order_by(
+    session = problem.brainstorm_sessions.filter(workspace_id=problem.workspace_id).order_by(
         '-created_at'
     ).first()
 
     if not session or not session.messages.exists():
-        raise ValueError("No brainstorming conversation found.")
+        raise BrainstormingRequired
 
     conversation = "\n".join([
         f"{message.sender}: {message.message}"
@@ -308,7 +297,7 @@ def generate_requirements_content(problem):
         }
     ]
 
-    ai_response = get_ai_response(messages).strip()
+    ai_response = get_ai_response(messages, json_output=True).strip()
 
     # Remove Markdown code fences if the AI adds them
     if ai_response.startswith("```"):
@@ -316,6 +305,8 @@ def generate_requirements_content(problem):
         ai_response = ai_response.rsplit("```", 1)[0].strip()
 
     data = json.loads(ai_response)
+    if not isinstance(data, dict):
+        raise ValueError("AI returned invalid requirements.")
 
     required_fields = [
         'problem_statement',
@@ -330,7 +321,7 @@ def generate_requirements_content(problem):
         if field not in data or not isinstance(data[field], str):
             raise ValueError(f"Invalid AI requirements field: {field}")
 
-    return data
+    return {field: data[field] for field in required_fields}
 
 
 @login_required
@@ -375,34 +366,35 @@ def requirements(request, problem_id):
         # Generate the first requirements document using AI
         if action == 'generate' and not document:
             try:
-                data = generate_requirements_content(problem)
+                with transaction.atomic():
+                    Problem.objects.select_for_update().get(pk=problem.pk, workspace=workspace)
+                    if RequirementDocument.objects.filter(problem=problem, workspace=workspace).exists():
+                        return redirect("requirements", problem_id=problem.pk)
+                    data = generate_requirements_content(problem)
+                    document = RequirementDocument.objects.create(
+                        workspace=workspace,
+                        problem=problem
+                    )
 
-                document = RequirementDocument.objects.create(
-                    workspace=workspace,
-                    problem=problem
-                )
-
-                RequirementVersion.objects.create(
-                    document=document,
-                    workspace=workspace,
-                    version_number=1,
-                    **data
-                )
+                    RequirementVersion.objects.create(
+                        document=document,
+                        workspace=workspace,
+                        version_number=1,
+                        **data
+                    )
 
                 return redirect(
                     'requirements',
                     problem_id=problem.id
                 )
 
-            except Exception as error:
-                print("Requirements Generation Error:", error)
-                return render(request, 'core/requirements.html', {
-                    'problem': problem,
-                    'document': None,
-                    'form': RequirementForm(),
-                    'versions': [],
-                    'error': str(error)
-                })
+            except BrainstormingRequired:
+                messages.warning(request, "Add a brainstorming message before generating requirements.")
+            except AIProviderError as error:
+                messages.error(request, str(error))
+            except Exception:
+                messages.error(request, "BuildPilot could not generate requirements. Please try again.")
+            return redirect("requirements", problem_id=problem.pk)
 
         # Save edits as a new version
         if document and document.status == 'draft':
@@ -494,8 +486,6 @@ def technical_plan(request, problem_id):
         workspace=workspace
     ).first()
 
-    error = None
-
     if request.method == 'POST':
 
         action = request.POST.get('action')
@@ -506,38 +496,41 @@ def technical_plan(request, problem_id):
             if plan.status == 'draft':
 
                 try:
-                    generated_tasks = generate_tasks_from_plan(
-                        plan.content
-                    )
-
-                    for index, task_data in enumerate(
-                        generated_tasks,
-                        start=1
-                    ):
-                        Task.objects.create(
-                            workspace=workspace,
-                            technical_plan=plan,
-                            title=task_data['title'],
-                            description=task_data['description'],
-                            status='backlog',
-                            task_order=index
+                    with transaction.atomic():
+                        locked_plan = TechnicalPlan.objects.select_for_update().get(
+                            pk=plan.pk, workspace=workspace, problem=problem,
                         )
+                        if locked_plan.status != "draft" or locked_plan.content != plan.content:
+                            messages.warning(request, "The technical plan changed. Review it before approving.")
+                            return redirect("technical_plan", problem_id=problem.pk)
+                        generated_tasks = generate_tasks_from_plan(locked_plan.content)
+                        for index, task_data in enumerate(
+                            generated_tasks,
+                            start=1
+                        ):
+                            Task.objects.create(
+                                workspace=workspace,
+                                technical_plan=locked_plan,
+                                title=task_data['title'],
+                                description=task_data['description'],
+                                status='backlog',
+                                task_order=index
+                            )
 
-                    plan.status = 'approved'
-                    plan.approved_at = timezone.now()
-                    plan.save()
+                        locked_plan.status = 'approved'
+                        locked_plan.approved_at = timezone.now()
+                        locked_plan.save(update_fields=['status', 'approved_at'])
 
                     return redirect(
                         'technical_plan',
                         problem_id=problem.id
                     )
 
-                except Exception as exception:
-                    print(
-                        "Task Generation Error:",
-                        exception
-                    )
-                    error = str(exception)
+                except AIProviderError as error:
+                    messages.error(request, str(error))
+                except Exception:
+                    messages.error(request, "BuildPilot could not generate tasks. Your plan is saved. Please try again.")
+                return redirect("technical_plan", problem_id=problem.pk)
 
             else:
                 return redirect(
@@ -549,27 +542,26 @@ def technical_plan(request, problem_id):
         elif action == 'generate' and not plan:
 
             try:
-                content = generate_technical_plan(
-                    latest_version
-                )
-
-                TechnicalPlan.objects.create(
-                    workspace=workspace,
-                    problem=problem,
-                    content=content
-                )
+                with transaction.atomic():
+                    Problem.objects.select_for_update().get(pk=problem.pk, workspace=workspace)
+                    if TechnicalPlan.objects.filter(problem=problem, workspace=workspace).exists():
+                        return redirect("technical_plan", problem_id=problem.pk)
+                    TechnicalPlan.objects.create(
+                        workspace=workspace,
+                        problem=problem,
+                        content=generate_technical_plan(latest_version),
+                    )
 
                 return redirect(
                     'technical_plan',
                     problem_id=problem.id
                 )
 
-            except Exception as exception:
-                print(
-                    "Technical Plan Error:",
-                    exception
-                )
-                error = str(exception)
+            except AIProviderError as error:
+                messages.error(request, str(error))
+            except Exception:
+                messages.error(request, "BuildPilot could not generate the technical plan. Please try again.")
+            return redirect("technical_plan", problem_id=problem.pk)
 
         # Save technical plan edits
         elif plan and plan.status == 'draft':
@@ -578,8 +570,10 @@ def technical_plan(request, problem_id):
 
             if form.is_valid():
 
-                plan.content = form.cleaned_data['content']
-                plan.save()
+                if not TechnicalPlan.objects.filter(
+                    pk=plan.pk, workspace=workspace, problem=problem, status="draft",
+                ).update(content=form.cleaned_data["content"]):
+                    messages.warning(request, "The technical plan has already been approved.")
 
                 return redirect(
                     'technical_plan',
@@ -640,7 +634,6 @@ def technical_plan(request, problem_id):
             'plan': plan,
             'form': form,
             'plan_html': plan_html,
-            'error': error
         }
     )
 
@@ -897,7 +890,7 @@ def run_ai_task(request, problem_id, task_id):
             lambda level, message: getattr(messages, level)(request, message),
         )
     except AIQuotaExceeded as error:
-        messages.warning(request, str(error))
+        messages.error(request, str(error))
     return redirect("task_board", problem_id=problem.pk)
 
 
@@ -1346,15 +1339,15 @@ def run_ai_bug(request, problem_id, bug_id):
             record_lessons(project_lessons)
 
             # ==========================================
-            # EXECUTE AI BUG FIX
+            # EXECUTE AI Bug FIX
             # ==========================================
 
-            result = run_ai_bug_fix(
+            result = run_ai_bug_fix (
                 bug=bug,
                 branch_name=branch_name,
                 base_branch=base_branch,
                 project_lessons=project_lessons,
-                max_tool_calls=20
+                max_tool_calls=100
             )
 
             # ==========================================
@@ -1485,23 +1478,14 @@ def run_ai_bug(request, problem_id, bug_id):
             status=previous_status
         )
 
-        print(
-            f"AI Bug Fix Error | Bug #{bug.id} | "
-            f"Branch: {branch_name} | "
-            f"{type(error).__name__}"
-        )
-
-        messages.error(
-            request,
-            "AI bug fixing could not be completed. "
-            "Check the server terminal and GitHub "
-            "repository before trying again."
-        )
-
         if isinstance(error, KeyboardInterrupt):
             raise
-        if isinstance(error, AIQuotaExceeded):
-            messages.warning(request, str(error))
+        if isinstance(error, AIProviderError):
+            messages.error(request, str(error))
+        else:
+            messages.error(
+                request, "AI bug fixing could not be completed. Review the Run Log before retrying.",
+            )
 
     return redirect(
         "bug_detail",

@@ -1,46 +1,235 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BuildPilot - Client Problems</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Client Problems | BuildPilot</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
+        }
+
+        .page-heading { display: grid; gap: .45rem; }
+        .description { color: #52647a; }
+        .stack { display: grid; gap: 1rem; }
+        .card {
+            min-width: 0;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            border-radius: 12px;
+        }
+        .card-grid {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 1rem;
+        }
+        .action-card {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: .75rem;
+        }
+        .action-card .button { margin-top: auto; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .form { display: grid; gap: 1rem; justify-items: start; }
+        .form .field, .form .alert { width: 100%; min-width: 0; }
+        .field { display: grid; gap: .3rem; }
+        .form label { color: #112744; font-size: .925rem; font-weight: 700; }
+        .form input:not([type="hidden"]), .form select, .form textarea {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            padding: .55rem .7rem;
+            border: 1px solid #b8c6d8;
+            border-radius: 7px;
+            background: #fff;
+            color: #23364d;
+            font: inherit;
+        }
+        .form textarea { resize: vertical; }
+        .form [aria-invalid="true"] { border-color: #a02534; }
+        .helptext { color: #52647a; font-size: .85rem; }
+        .helptext ul { margin: 0; padding-left: 1.2rem; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+        .alert.error { background: #fff1f2; border-color: #f1c9ce; color: #a02534; }
+
+        .card { overflow-wrap: anywhere; }
+
+        .problem-description { white-space: pre-wrap; }
+        .empty { color: #52647a; }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+            .card-grid { grid-template-columns: minmax(0, 1fr); }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .page {
+            display: grid;
+            gap: 24px;
+            padding: 24px 0 40px;
+        }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
+        .errorlist { color: #a02534; padding-left: 20px; }
+    </style>
 </head>
 <body>
-
-    <h1>BuildPilot</h1>
-    <h2>Client Problems</h2>
-
-    <h3>Add Client Problem</h3>
-
-    <form method="POST">
-        {% csrf_token %}
-
-        {{ form.as_p }}
-
-        <button type="submit">Save Problem</button>
-    </form>
-
-    <hr>
-
-    <h3>Saved Problems</h3>
-
-    {% for problem in problems %}
-        <div>
-            <h4>{{ problem.client.name }}</h4>
-            <p>{{ problem.description }}</p>
-
-            <a href="{% url 'brainstorm' problem.id %}">
-                Start Brainstorming
-            </a>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}" aria-current="page">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
         </div>
+    </header>
+    <main id="main" class="container page">
+        <header class="page-heading">
+            <h1>Client Problems</h1>
+            <p class="description">Capture what clients need and use saved problems to start brainstorming.</p>
+        </header>
+        {% if messages %}
+            <div class="stack" aria-label="Notifications">
+                {% for message in messages %}
+                    <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
 
-        <hr>
+        <section class="card stack" aria-labelledby="add-problem">
+            <h2 id="add-problem">Add Client Problem</h2>
+            <form class="form" method="post">
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div class="alert error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="field">
+                    <label for="{{ form.client.id_for_label }}">Client</label>
+                    {{ form.client }}
+                    {% if form.client.help_text %}
+                        <div class="helptext" id="{{ form.client.auto_id }}_helptext">{{ form.client.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.client.errors }}
+                </div>
+                <div class="field">
+                    <label for="{{ form.description.id_for_label }}">Problem Description</label>
+                    {{ form.description }}
+                    {% if form.description.help_text %}
+                        <div class="helptext" id="{{ form.description.auto_id }}_helptext">{{ form.description.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.description.errors }}
+                </div>
+                <button class="button primary" type="submit">Save Problem</button>
+            </form>
+        </section>
 
-    {% empty %}
-        <p>No problems added yet.</p>
-    {% endfor %}
+        <section class="stack" aria-labelledby="saved-problems">
+            <h2 id="saved-problems">Saved Problems</h2>
+            {% if problems %}
+                <div class="card-grid">
+                    {% for problem in problems %}
+                        <article class="card action-card">
+                            <h3>{{ problem.client.name }}</h3>
+                            <p class="description problem-description">{{ problem.description }}</p>
+                            <a class="button secondary" href="{% url 'brainstorm' problem.id %}">Start Brainstorming</a>
+                        </article>
+                    {% endfor %}
+                </div>
+            {% else %}
+                <div class="card"><p class="empty">No problems saved yet. Choose a client and describe their problem to get started.</p></div>
+            {% endif %}
+        </section>
 
-    <a href="/">Back to Home</a>
-
+        <div><a class="button secondary" href="{% url 'home' %}">Back to Dashboard</a></div>
+    </main>
 </body>
 </html>

@@ -1,39 +1,233 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BuildPilot - Clients</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Clients | BuildPilot</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
+        }
+
+        .page-heading { display: grid; gap: .45rem; }
+        .description { color: #52647a; }
+        .stack { display: grid; gap: 1rem; }
+        .card {
+            min-width: 0;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            border-radius: 12px;
+        }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .form { display: grid; gap: 1rem; justify-items: start; }
+        .form .field, .form .alert { width: 100%; min-width: 0; }
+        .field { display: grid; gap: .3rem; }
+        .form label { color: #112744; font-size: .925rem; font-weight: 700; }
+        .form input:not([type="hidden"]), .form select, .form textarea {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            padding: .55rem .7rem;
+            border: 1px solid #b8c6d8;
+            border-radius: 7px;
+            background: #fff;
+            color: #23364d;
+            font: inherit;
+        }
+        .form textarea { resize: vertical; }
+        .form [aria-invalid="true"] { border-color: #a02534; }
+        .helptext { color: #52647a; font-size: .85rem; }
+        .helptext ul { margin: 0; padding-left: 1.2rem; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+        .alert.error { background: #fff1f2; border-color: #f1c9ce; color: #a02534; }
+
+        .card { overflow-wrap: anywhere; }
+
+        .record-list { list-style: none; margin: 0; padding: 0; }
+        .record-row {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: .3rem 1rem;
+            padding: .7rem 0;
+            overflow-wrap: anywhere;
+        }
+        .record-row + .record-row { border-top: 1px solid #dce4ee; }
+        .record-row:first-child { padding-top: 0; }
+        .record-row:last-child { padding-bottom: 0; }
+        .record-email { color: #52647a; }
+
+        .empty { color: #52647a; }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .record-row { grid-template-columns: minmax(0, 1fr); }
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .page {
+            display: grid;
+            gap: 24px;
+            padding: 24px 0 40px;
+        }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
+        .errorlist { color: #a02534; padding-left: 20px; }
+    </style>
 </head>
 <body>
-
-    <h1>BuildPilot</h1>
-    <h2>Clients</h2>
-
-    <h3>Add New Client</h3>
-
-    <form method="POST">
-        {% csrf_token %}
-
-        {{ form.as_p }}
-
-        <button type="submit">Save Client</button>
-    </form>
-
-    <hr>
-
-    <h3>Client List</h3>
-
-    {% for client in clients %}
-        <div>
-            <h4>{{ client.name }}</h4>
-            <p>Email: {{ client.email }}</p>
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}" aria-current="page">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
         </div>
-    {% empty %}
-        <p>No clients added yet.</p>
-    {% endfor %}
+    </header>
+    <main id="main" class="container page">
+        <header class="page-heading">
+            <h1>Clients</h1>
+            <p class="description">Manage the clients and contact details in your workspace.</p>
+        </header>
+        {% if messages %}
+            <div class="stack" aria-label="Notifications">
+                {% for message in messages %}
+                    <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                {% endfor %}
+            </div>
+        {% endif %}
 
-    <a href="/">Back to Home</a>
+        <section class="card stack" aria-labelledby="add-client">
+            <h2 id="add-client">Add New Client</h2>
+            <form class="form" method="post">
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div class="alert error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="field">
+                    <label for="{{ form.name.id_for_label }}">Client Name</label>
+                    {{ form.name }}
+                    {% if form.name.help_text %}
+                        <div class="helptext" id="{{ form.name.auto_id }}_helptext">{{ form.name.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.name.errors }}
+                </div>
+                <div class="field">
+                    <label for="{{ form.email.id_for_label }}">Email Address</label>
+                    {{ form.email }}
+                    {% if form.email.help_text %}
+                        <div class="helptext" id="{{ form.email.auto_id }}_helptext">{{ form.email.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.email.errors }}
+                </div>
+                <button class="button primary" type="submit">Save Client</button>
+            </form>
+        </section>
 
+        <section class="stack" aria-labelledby="client-list">
+            <h2 id="client-list">Client List</h2>
+            <div class="card">
+                {% if clients %}
+                    <ul class="record-list" role="list">
+                        {% for client in clients %}
+                            <li class="record-row"><strong>{{ client.name }}</strong><span class="record-email">{{ client.email }}</span></li>
+                        {% endfor %}
+                    </ul>
+                {% else %}
+                    <p class="empty">No clients yet. Add a client above to start recording their needs.</p>
+                {% endif %}
+            </div>
+        </section>
+
+        <div><a class="button secondary" href="{% url 'home' %}">Back to Dashboard</a></div>
+    </main>
 </body>
 </html>

@@ -1,4 +1,4 @@
-from .ai_service import AIQuotaExceeded, MODEL_NAME
+from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
 from .run_log import changed_paths, observe_run, record_lessons
 from uuid import uuid4
 
@@ -628,18 +628,6 @@ def execute_task(problem, task, notify):
         # 17. HANDLE AI EXECUTION FAILURE
         # ==========================================
 
-        print(
-            "\n========== BUILDPILOT AI ERROR =========="
-        )
-
-        print("Task ID:", task.id)
-        print("Assigned branch:", branch_name)
-        print("Error type:", type(error).__name__)
-
-        print(
-            "=========================================\n"
-        )
-
         # Restore the original status only if the
         # task is still marked as AI Building.
 
@@ -652,13 +640,12 @@ def execute_task(problem, task, notify):
             status=original_status
         )
 
-        notify("error", "AI execution failed. Check the Django "
-            "terminal and GitHub repository before "
-            "trying again."
-        )
-
         if isinstance(error, (KeyboardInterrupt, AIQuotaExceeded)):
             raise
+        if isinstance(error, AIProviderError):
+            notify("error", str(error))
+        else:
+            notify("error", "AI execution failed. Review the Run Log before retrying.")
         return False
 
     return True

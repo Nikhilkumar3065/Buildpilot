@@ -1,47 +1,171 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>BuildPilot - Sign Up</title>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Create Your Account | BuildPilot</title>
+    <style>
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .page-heading { display: grid; gap: .45rem; }
+        .description { color: #52647a; }
+        .stack { display: grid; gap: 1rem; }
+        .card {
+            min-width: 0;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            border-radius: 12px;
+        }
+
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+
+        .auth-card {
+            width: 100%;
+            max-width: 448px;
+            padding: 20px;
+            gap: 1.25rem;
+        }
+        .auth-card .button { width: 100%; }
+        .auth-footer { color: #52647a; text-align: center; font-size: .925rem; }
+        .auth-footer a { font-weight: 700; text-underline-offset: .18em; }
+
+        .form { display: grid; gap: 1rem; justify-items: start; }
+        .form .field, .form .alert { width: 100%; min-width: 0; }
+        .field { display: grid; gap: .3rem; }
+        .form label { color: #112744; font-size: .925rem; font-weight: 700; }
+        .form input:not([type="hidden"]), .form select, .form textarea {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            padding: .55rem .7rem;
+            border: 1px solid #b8c6d8;
+            border-radius: 7px;
+            background: #fff;
+            color: #23364d;
+            font: inherit;
+        }
+        .form textarea { resize: vertical; }
+        .form [aria-invalid="true"] { border-color: #a02534; }
+        .helptext { color: #52647a; font-size: .85rem; }
+        .helptext ul { margin: 0; padding-left: 1.2rem; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+        .alert.error { background: #fff1f2; border-color: #f1c9ce; color: #a02534; }
+
+        .card { overflow-wrap: anywhere; }
+
+        .auth-layout {
+            min-height: 100vh;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+        }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
+        .errorlist { color: #a02534; padding-left: 20px; }
+    </style>
 </head>
 <body>
-    <h1>Create your BuildPilot account</h1>
-    <p>Start building software with AI.</p>
-
-    <form method="POST">
-        {% csrf_token %}
-
-        <label>Username</label>
-        {{ form.username }}
-        {{ form.username.errors }}
-
-        <br><br>
-
-        <label>Password</label>
-        {{ form.password1 }}
-        {{ form.password1.errors }}
-
-        <br><br>
-
-        <label>Confirm Password</label>
-        {{ form.password2 }}
-        {{ form.password2.errors }}
-
-        <br><br>
-
-        <label>Workspace Name</label>
-        <input
-            type="text"
-            name="workspace_name"
-            placeholder="Enter workspace name"
-            required
-        >
-
-        <br><br>
-
-        <button type="submit">Create Account</button>
-    </form>
-    <p><a href="{% url 'login' %}">Sign in to an existing account</a></p>
+    <main id="main" class="auth-layout">
+        <section class="card auth-card stack" aria-labelledby="signup-title">
+            <span class="brand">BuildPilot</span>
+            <header class="page-heading">
+                <h1 id="signup-title">Create Your Account</h1>
+                <p class="description">Set up your account and name your workspace.</p>
+            </header>
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+            <form class="form" method="post">
+                {% csrf_token %}
+                {% if form.non_field_errors %}<div class="alert error" role="alert">{{ form.non_field_errors }}</div>{% endif %}
+                <div class="field">
+                    {{ form.username.label_tag }}
+                    {{ form.username }}
+                    {% if form.username.help_text %}
+                        <div class="helptext" id="{{ form.username.auto_id }}_helptext">{{ form.username.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.username.errors }}
+                </div>
+                <div class="field">
+                    {{ form.password1.label_tag }}
+                    {{ form.password1 }}
+                    {% if form.password1.help_text %}
+                        <div class="helptext" id="{{ form.password1.auto_id }}_helptext">{{ form.password1.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.password1.errors }}
+                </div>
+                <div class="field">
+                    <label for="{{ form.password2.id_for_label }}">Confirm Password</label>
+                    {{ form.password2 }}
+                    {% if form.password2.help_text %}
+                        <div class="helptext" id="{{ form.password2.auto_id }}_helptext">{{ form.password2.help_text|safe }}</div>
+                    {% endif %}
+                    {{ form.password2.errors }}
+                </div>
+                <div class="field">
+                    <label for="id_workspace_name">Workspace Name</label>
+                    <input id="id_workspace_name" name="workspace_name" type="text" value="{{ request.POST.workspace_name|default:'' }}" required>
+                </div>
+                <button class="button primary" type="submit">Create Account</button>
+            </form>
+            <p class="auth-footer">Already have an account? <a href="{% url 'login' %}">Sign In</a></p>
+        </section>
+    </main>
 </body>
 </html>

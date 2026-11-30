@@ -1,28 +1,114 @@
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Report Bug | BuildPilot</title>
-
     <style>
-        * {
+        * { box-sizing: border-box; }
+        body {
             margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
         }
 
-        body {
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f7fc;
+            background: #f4f6fa;
             color: #1e293b;
             padding: 30px;
             min-height: 100vh;
         }
 
-        .container {
+        .workflow-container {
             max-width: 1000px;
             margin: auto;
         }
@@ -51,13 +137,12 @@
         .back-btn {
             text-decoration: none;
             background: white;
-            color: #2563eb;
+            color: #2256bd;
             border: 1px solid #bfdbfe;
             padding: 12px 18px;
             border-radius: 8px;
             font-size: 14px;
             font-weight: 600;
-            transition: 0.2s;
         }
 
         .back-btn:hover {
@@ -65,14 +150,12 @@
         }
 
         .task-info {
-            background: linear-gradient(
-                135deg, #1e40af, #2563eb
-            );
-            color: white;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            color: #23364d;
             padding: 25px;
             border-radius: 14px;
             margin-bottom: 25px;
-            box-shadow: 0 5px 15px rgba(37, 99, 235, 0.15);
         }
 
         .task-badge {
@@ -92,7 +175,7 @@
         .task-info p {
             font-size: 14px;
             line-height: 1.7;
-            color: #dbeafe;
+            color: #52647a;
             overflow-wrap: anywhere;
         }
 
@@ -109,7 +192,6 @@
             padding: 30px;
             border: 1px solid #e2e8f0;
             border-radius: 14px;
-            box-shadow: 0 4px 15px rgba(15, 23, 42, 0.05);
         }
 
         .form-heading {
@@ -156,14 +238,12 @@
             font-family: inherit;
             font-size: 14px;
             line-height: 1.6;
-            transition: 0.2s;
         }
 
         .form-control:focus {
             outline: none;
             background: white;
-            border-color: #2563eb;
-            box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+            border-color: #2256bd;
         }
 
         textarea.form-control {
@@ -189,7 +269,7 @@
         .info-box {
             background: #eff6ff;
             border: 1px solid #bfdbfe;
-            border-left: 4px solid #2563eb;
+            border-left: 4px solid #2256bd;
             border-radius: 8px;
             padding: 16px;
             margin-bottom: 25px;
@@ -223,7 +303,7 @@
             font-weight: 600;
             text-decoration: none;
             cursor: pointer;
-            transition: 0.2s;
+
             text-align: center;
         }
 
@@ -238,8 +318,8 @@
         }
 
         .btn-submit {
-            background: #2563eb;
-            border: 1px solid #2563eb;
+            background: #2256bd;
+            border: 1px solid #2256bd;
             color: white;
         }
 
@@ -247,31 +327,9 @@
             background: #1d4ed8;
         }
 
-        .message {
-            padding: 14px 18px;
-            border-radius: 8px;
-            margin-bottom: 15px;
-            font-size: 14px;
-            background: #eff6ff;
-            color: #1e40af;
-            border: 1px solid #bfdbfe;
-        }
-
-        .message.error {
-            background: #fef2f2;
-            color: #b91c1c;
-            border-color: #fecaca;
-        }
-
-        .message.success {
-            background: #f0fdf4;
-            color: #166534;
-            border-color: #bbf7d0;
-        }
-
         @media (max-width: 600px) {
 
-            body {
+            .workflow-page {
                 padding: 15px;
             }
 
@@ -295,210 +353,239 @@
                 width: 100%;
             }
         }
+
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
     </style>
 </head>
-
 <body>
-
-    <div class="container">
-
-        <!-- Page Header -->
-        <div class="header">
-
-            <div>
-                <h1>Report a Bug</h1>
-
-                <p>
-                    Report an issue and help BuildPilot AI
-                    improve the implementation.
-                </p>
-            </div>
-
-            <a href="{% url 'task_board' problem.id %}"
-               class="back-btn">
-                &larr; Back to Task Board
-            </a>
-
-        </div>
-
-        <!-- Django Messages -->
-        {% if messages %}
-
-            {% for message in messages %}
-
-                <div class="message {{ message.tags }}">
-                    {{ message }}
-                </div>
-
-            {% endfor %}
-
-        {% endif %}
-
-        <!-- Associated Task Information -->
-        <div class="task-info">
-
-            <span class="task-badge">
-                Task #{{ task.task_order }}
-            </span>
-
-            <h2>{{ task.title }}</h2>
-
-            <p>{{ task.description }}</p>
-
-            <div class="task-meta">
-
-                <span>
-                    <strong>Client:</strong>
-                    {{ problem.client.name }}
-                </span>
-
-                <span>
-                    <strong>Workspace:</strong>
-                    {{ workspace.name }}
-                </span>
-
-                <span>
-                    <strong>Task Status:</strong>
-                    {{ task.get_status_display }}
-                </span>
-
-            </div>
-
-        </div>
-
-        <!-- Bug Report Form -->
-        <div class="form-card">
-
-            <div class="form-heading">
-
-                <h2>Bug Information</h2>
-
-                <p>
-                    Provide clear details so the AI can
-                    understand and reproduce the issue.
-                </p>
-
-            </div>
-
-            <form method="POST">
-
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
                 {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
+        </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-                {{ form.non_field_errors }}
+            <!-- Page Header -->
+            <div class="header">
 
-                <!-- Bug Title -->
-                <div class="form-group">
-
-                    <label for="{{ form.title.id_for_label }}">
-                        Bug Title
-                        <span class="required">*</span>
-                    </label>
-
-                    {{ form.title }}
-
-                    {{ form.title.errors }}
-
-                    <p class="help-text">
-                        Provide a short and meaningful title.
-                    </p>
-
-                </div>
-
-                <!-- Steps to Reproduce -->
-                <div class="form-group">
-
-                    <label for="{{ form.steps_to_reproduce.id_for_label }}">
-                        Steps to Reproduce
-                        <span class="required">*</span>
-                    </label>
-
-                    {{ form.steps_to_reproduce }}
-
-                    {{ form.steps_to_reproduce.errors }}
-
-                    <p class="help-text">
-                        List the exact steps required to
-                        reproduce the issue.
-                    </p>
-
-                </div>
-
-                <!-- Expected Behavior -->
-                <div class="form-group">
-
-                    <label for="{{ form.expected_behavior.id_for_label }}">
-                        Expected Behavior
-                        <span class="required">*</span>
-                    </label>
-
-                    {{ form.expected_behavior }}
-
-                    {{ form.expected_behavior.errors }}
-
-                    <p class="help-text">
-                        Explain what should happen when
-                        the feature works correctly.
-                    </p>
-
-                </div>
-
-                <!-- Actual Behavior -->
-                <div class="form-group">
-
-                    <label for="{{ form.actual_behavior.id_for_label }}">
-                        Actual Behavior
-                        <span class="required">*</span>
-                    </label>
-
-                    {{ form.actual_behavior }}
-
-                    {{ form.actual_behavior.errors }}
-
-                    <p class="help-text">
-                        Explain what happens instead,
-                        including any relevant error messages.
-                        Do not include passwords or API keys.
-                    </p>
-
-                </div>
-
-                <!-- Workflow Information -->
-                <div class="info-box">
-
-                    <h3>What happens next?</h3>
+                <div>
+                    <h1>Report a Bug</h1>
 
                     <p>
-                        Your bug report will be saved with
-                        Reported status. Once marked Ready
-                        for AI, it can be processed by the
-                        AI bug fixing workflow. The fix
-                        will require human review before
-                        the bug can be resolved.
+                        Report an issue and help BuildPilot AI
+                        improve the implementation.
+                    </p>
+                </div>
+
+                <a href="{% url 'task_board' problem.id %}"
+                   class="back-btn">
+                    &larr; Back to Task Board
+                </a>
+
+            </div>
+
+            <!-- Django Messages -->
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            <!-- Associated Task Information -->
+            <div class="task-info">
+
+                <span class="task-badge">
+                    Task #{{ task.task_order }}
+                </span>
+
+                <h2>{{ task.title }}</h2>
+
+                <p>{{ task.description }}</p>
+
+                <div class="task-meta">
+
+                    <span>
+                        <strong>Client:</strong>
+                        {{ problem.client.name }}
+                    </span>
+
+                    <span>
+                        <strong>Workspace:</strong>
+                        {{ workspace.name }}
+                    </span>
+
+                    <span>
+                        <strong>Task Status:</strong>
+                        {{ task.get_status_display }}
+                    </span>
+
+                </div>
+
+            </div>
+
+            <!-- Bug Report Form -->
+            <div class="form-card">
+
+                <div class="form-heading">
+
+                    <h2>Bug Information</h2>
+
+                    <p>
+                        Provide clear details so the AI can
+                        understand and reproduce the issue.
                     </p>
 
                 </div>
 
-                <!-- Form Buttons -->
-                <div class="form-actions">
+                <form method="POST" data-submit-once>
 
-                    <a href="{% url 'task_board' problem.id %}"
-                       class="btn btn-cancel">
-                        Cancel
-                    </a>
+                    {% csrf_token %}
 
-                    <button type="submit"
-                            class="btn btn-submit">
-                        Submit Bug Report
-                    </button>
+                    {{ form.non_field_errors }}
 
-                </div>
+                    <!-- Bug Title -->
+                    <div class="form-group">
 
-            </form>
+                        <label for="{{ form.title.id_for_label }}">
+                            Bug Title
+                            <span class="required">*</span>
+                        </label>
+
+                        {{ form.title }}
+
+                        {{ form.title.errors }}
+
+                        <p class="help-text">
+                            Provide a short and meaningful title.
+                        </p>
+
+                    </div>
+
+                    <!-- Steps to Reproduce -->
+                    <div class="form-group">
+
+                        <label for="{{ form.steps_to_reproduce.id_for_label }}">
+                            Steps to Reproduce
+                            <span class="required">*</span>
+                        </label>
+
+                        {{ form.steps_to_reproduce }}
+
+                        {{ form.steps_to_reproduce.errors }}
+
+                        <p class="help-text">
+                            List the exact steps required to
+                            reproduce the issue.
+                        </p>
+
+                    </div>
+
+                    <!-- Expected Behavior -->
+                    <div class="form-group">
+
+                        <label for="{{ form.expected_behavior.id_for_label }}">
+                            Expected Behavior
+                            <span class="required">*</span>
+                        </label>
+
+                        {{ form.expected_behavior }}
+
+                        {{ form.expected_behavior.errors }}
+
+                        <p class="help-text">
+                            Explain what should happen when
+                            the feature works correctly.
+                        </p>
+
+                    </div>
+
+                    <!-- Actual Behavior -->
+                    <div class="form-group">
+
+                        <label for="{{ form.actual_behavior.id_for_label }}">
+                            Actual Behavior
+                            <span class="required">*</span>
+                        </label>
+
+                        {{ form.actual_behavior }}
+
+                        {{ form.actual_behavior.errors }}
+
+                        <p class="help-text">
+                            Explain what happens instead,
+                            including any relevant error messages.
+                            Do not include passwords or API keys.
+                        </p>
+
+                    </div>
+
+                    <!-- Workflow Information -->
+                    <div class="info-box">
+
+                        <h3>What happens next?</h3>
+
+                        <p>
+                            Your bug report will be saved with
+                            Reported status. Once marked Ready
+                            for AI, it can be processed by the
+                            AI bug fixing workflow. The fix
+                            will require human review before
+                            the bug can be resolved.
+                        </p>
+
+                    </div>
+
+                    <!-- Form Buttons -->
+                    <div class="form-actions">
+
+                        <a href="{% url 'task_board' problem.id %}"
+                           class="btn btn-cancel">
+                            Cancel
+                        </a>
+
+                        <button type="submit"
+                                class="btn btn-submit">
+                            Submit Bug Report
+                        </button>
+
+                    </div>
+
+                </form>
+
+            </div>
 
         </div>
-
-    </div>
-
+    </main>
+    <script>
+        document.querySelectorAll("form[data-submit-once]").forEach((form) => {
+            let submitted = false;
+            form.addEventListener("submit", (event) => {
+                if (submitted) {
+                    event.preventDefault();
+                    return;
+                }
+                submitted = true;
+                form.setAttribute("aria-busy", "true");
+            });
+            window.addEventListener("pageshow", () => {
+                submitted = false;
+                form.removeAttribute("aria-busy");
+            });
+        });
+    </script>
 </body>
-
 </html>

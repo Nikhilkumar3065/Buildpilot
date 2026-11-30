@@ -1,44 +1,170 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Run Log | BuildPilot</title>
     <style>
-        body { font: 1rem system-ui, sans-serif; max-width: 65rem; margin: 2rem auto; padding: 0 1rem; }
-        article { margin: 1rem 0; padding: 1rem; border: 1px solid #cbd5e1; border-radius: .5rem; overflow-wrap: anywhere; }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
+        }
+
+        .page-heading { display: grid; gap: .45rem; }
+        .description { color: #52647a; }
+        .stack { display: grid; gap: 1rem; }
+        .card {
+            min-width: 0;
+            padding: 20px;
+            background: #fff;
+            border: 1px solid #dce4ee;
+            border-radius: 12px;
+        }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .workflow-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+        .card { overflow-wrap: anywhere; }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .page {
+            display: grid;
+            gap: 24px;
+            padding: 24px 0 40px;
+        }
     </style>
 </head>
 <body>
-    <nav><a href="{% url 'task_board' problem.id %}">Task board</a>
-    {% if run %} ? <a href="{% url 'run_history' problem.id %}">Run history</a>{% endif %}</nav>
-    <h1>{{ problem.client.name }} run log</h1>
-    {% if run %}
-        <h2>Run {{ run.pk }}</h2>
-        <p>{{ run.run_type }} ? {{ run.status }} ? {{ run.model }}</p>
-        <p>{{ run.started_at }}{% if run.finished_at %} to {{ run.finished_at }} ? {{ run.duration_ms }} ms{% endif %}</p>
-        <p>{{ run.summary }}</p>
-        {% if run.branch %}<p>Branch <code>{{ run.branch }}</code></p>{% endif %}
-        {% if run.pull_request_url %}<p><a href="{{ run.pull_request_url }}">Pull request</a></p>{% endif %}
-        <p>{{ run.tool_call_count }} tool calls ? {% if run.used_lessons %}Project lessons supplied{% else %}No project lessons supplied{% endif %}</p>
-        {% if run.changed_files %}<h3>Changed files</h3><ul>{% for path in run.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>{% endif %}
-        <h3>Execution steps</h3>
-        {% for step in run.steps.all %}
-            <article>
-                <strong>{% if step.actor == 'ai' %}AI{% else %}Native application{% endif %} ? {{ step.name }}</strong>
-                <p>{{ step.started_at }} ? {{ step.duration_ms }} ms ? {% if step.success %}Succeeded{% else %}{{ step.error }}{% endif %}</p>
-                {% if step.inputs %}<p>Inputs {{ step.inputs }}</p>{% endif %}
-                {% if step.outputs %}<p>Outputs {{ step.outputs }}</p>{% endif %}
-            </article>
-        {% empty %}<p>No provider or tool steps recorded.</p>{% endfor %}
-    {% else %}
-        {% for entry in runs %}
-            <article>
-                <a href="{% url 'run_detail' problem.id entry.pk %}">Run {{ entry.pk }}</a>
-                ? {{ entry.run_type }} ? {{ entry.status }} ? {{ entry.model }}
-                <p>{% if entry.bug %}{{ entry.bug.title }}{% elif entry.task %}{{ entry.task.title }}{% endif %} ? {{ entry.started_at }}{% if entry.finished_at %} ? {{ entry.duration_ms }} ms{% endif %}</p>
-            </article>
-        {% empty %}<p>No AI runs yet.</p>{% endfor %}
-    {% endif %}
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
+        </div>
+    </header>
+    <main id="main" class="container page">
+        <nav class="workflow-actions" aria-label="Project navigation">
+            <a class="button secondary" href="{% url 'task_board' problem.id %}">Back to Task Board</a>
+            {% if run %}<a class="button secondary" href="{% url 'run_history' problem.id %}">Run History</a>{% endif %}
+        </nav>
+        <header class="page-heading">
+            <h1>{{ problem.client.name }} Run Log</h1>
+            <p class="description">{{ problem.description }}</p>
+        </header>
+        {% if run %}
+            <section class="card stack" aria-label="Run summary">
+            <h2>Run {{ run.pk }}</h2>
+            <p>{% if run.bug %}Bug: {{ run.bug.title }}{% elif run.task %}Task: {{ run.task.title }}{% endif %}</p>
+            <p>{{ run.run_type }} &middot; {{ run.status }} &middot; {{ run.model }}</p>
+            <p>{{ run.started_at }}{% if run.finished_at %} to {{ run.finished_at }} &middot; {{ run.duration_ms }} ms{% endif %}</p>
+            <p>{{ run.summary }}</p>
+            {% if run.branch %}<p>Branch <code>{{ run.branch }}</code></p>{% endif %}
+            {% if run.pull_request_url %}<p><a href="{{ run.pull_request_url }}">Pull request</a></p>{% endif %}
+            <p>{{ run.tool_call_count }} tool calls &middot; {% if run.used_lessons %}Project lessons supplied{% else %}No project lessons supplied{% endif %}</p>
+            {% if run.changed_files %}<h3>Changed files</h3><ul>{% for path in run.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>{% endif %}
+            </section>
+            <h2>Execution steps</h2>
+            {% for step in run.steps.all %}
+                <article class="card stack">
+                    <strong>{% if step.actor == 'ai' %}AI{% else %}Native application{% endif %} &middot; {{ step.name }}</strong>
+                    <p>{{ step.started_at }} &middot; {{ step.duration_ms }} ms &middot; {% if step.success %}Succeeded{% else %}{{ step.error }}{% endif %}</p>
+                    {% if step.inputs %}<p>Inputs {{ step.inputs }}</p>{% endif %}
+                    {% if step.outputs %}<p>Outputs {{ step.outputs }}</p>{% endif %}
+                </article>
+            {% empty %}<p>No provider or tool steps recorded.</p>{% endfor %}
+        {% else %}
+            {% for entry in runs %}
+                <article class="card stack">
+                    <a href="{% url 'run_detail' problem.id entry.pk %}">Run {{ entry.pk }}</a>
+                    &middot; {{ entry.run_type }} &middot; {{ entry.status }} &middot; {{ entry.model }}
+                    <p>{% if entry.bug %}{{ entry.bug.title }}{% elif entry.task %}{{ entry.task.title }}{% endif %} &middot; {{ entry.started_at }}{% if entry.finished_at %} &middot; {{ entry.duration_ms }} ms{% endif %}</p>
+                </article>
+            {% empty %}<p>No AI runs yet.</p>{% endfor %}
+        {% endif %}
+    </main>
 </body>
 </html>

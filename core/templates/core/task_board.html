@@ -1,30 +1,113 @@
-
 <!DOCTYPE html>
 <html lang="en">
-
 <head>
-
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Task Board | BuildPilot</title>
-
     <style>
-
-        * {
+        * { box-sizing: border-box; }
+        body {
             margin: 0;
-            padding: 0;
-            box-sizing: border-box;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
         }
 
-        body {
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f7fc;
+            background: #f4f6fa;
             color: #1e293b;
             padding: 30px;
         }
 
-        .container {
+        .workflow-container {
             max-width: 1500px;
             margin: auto;
         }
@@ -64,13 +147,12 @@
         .back-link {
             display: inline-block;
             text-decoration: none;
-            background: #2563eb;
+            background: #2256bd;
             color: white;
             padding: 11px 18px;
             border-radius: 7px;
             font-size: 14px;
             font-weight: 600;
-            transition: 0.2s;
         }
 
         .back-link:hover {
@@ -81,62 +163,22 @@
             display: inline-block;
             text-decoration: none;
             background: white;
-            color: #2563eb;
+            color: #2256bd;
             border: 1px solid #bfdbfe;
             padding: 11px 18px;
             border-radius: 7px;
             font-size: 14px;
             font-weight: 600;
-            transition: 0.2s;
         }
 
         .bug-reports-link:hover {
             background: #eff6ff;
-            border-color: #2563eb;
+            border-color: #2256bd;
         }
 
         /* ==================================
            DJANGO MESSAGES
         ================================== */
-
-        .django-messages {
-            margin-bottom: 20px;
-        }
-
-        .alert-message {
-            padding: 13px 16px;
-            margin-bottom: 10px;
-            border-radius: 8px;
-            font-size: 14px;
-            background: #eff6ff;
-            color: #1d4ed8;
-            border: 1px solid #bfdbfe;
-            overflow-wrap: anywhere;
-        }
-
-        .alert-message.success {
-            background: #f0fdf4;
-            color: #166534;
-            border-color: #bbf7d0;
-        }
-
-        .alert-message.error {
-            background: #fef2f2;
-            color: #b91c1c;
-            border-color: #fecaca;
-        }
-
-        .alert-message.warning {
-            background: #fffbeb;
-            color: #92400e;
-            border-color: #fde68a;
-        }
-
-        .alert-message.info {
-            background: #eff6ff;
-            color: #1d4ed8;
-            border-color: #bfdbfe;
-        }
 
         /* ==================================
            AI EXECUTION PANEL
@@ -150,15 +192,9 @@
             gap: 20px;
             padding: 25px;
             margin-bottom: 25px;
-            background: linear-gradient(
-                135deg,
-                #eff6ff,
-                #ffffff
-            );
+            background: #fff;
             border: 1px solid #bfdbfe;
             border-radius: 12px;
-            box-shadow: 0 3px 10px
-                rgba(37, 99, 235, 0.05);
         }
 
         .execution-content {
@@ -227,31 +263,17 @@
             padding: 13px 22px;
             border: none;
             border-radius: 8px;
-            background: linear-gradient(
-                135deg,
-                #2563eb,
-                #4f46e5
-            );
+            background: #2256bd;
             color: white;
             font-size: 14px;
             font-weight: 700;
             cursor: pointer;
-            transition: 0.2s;
-            box-shadow: 0 4px 12px
-                rgba(37, 99, 235, 0.18);
-        }
-
-        .next-ai-button:hover:not(:disabled) {
-            transform: translateY(-2px);
-            filter: brightness(0.95);
         }
 
         .next-ai-button:disabled {
             background: #94a3b8;
             color: #ffffff;
             cursor: not-allowed;
-            box-shadow: none;
-            transform: none;
         }
 
         .execution-note {
@@ -278,8 +300,6 @@
             border: 1px solid #e2e8f0;
             border-radius: 10px;
             background: white;
-            box-shadow: 0 2px 6px
-                rgba(15, 23, 42, 0.03);
         }
 
         .stat-card h3 {
@@ -292,7 +312,7 @@
         .stat-card .stat-value {
             font-size: 28px;
             font-weight: 700;
-            color: #2563eb;
+            color: #2256bd;
         }
 
         .stat-card.backlog-stat .stat-value {
@@ -342,25 +362,8 @@
             padding: 35px;
             border-radius: 15px;
             text-align: center;
-            box-shadow: 0 20px 50px
-                rgba(15, 23, 42, 0.2);
         }
 
-        .spinner {
-            width: 48px;
-            height: 48px;
-            margin: 0 auto 22px;
-            border: 5px solid #dbeafe;
-            border-top-color: #2563eb;
-            border-radius: 50%;
-            animation: spin 0.9s linear infinite;
-        }
-
-        @keyframes spin {
-            to {
-                transform: rotate(360deg);
-            }
-        }
 
         .loading-card h2 {
             font-size: 21px;
@@ -437,23 +440,15 @@
             border-radius: 10px;
             padding: 16px;
             margin-bottom: 13px;
-            box-shadow: 0 3px 8px
-                rgba(15, 23, 42, 0.04);
-            transition: 0.2s;
-            overflow-wrap: anywhere;
-        }
 
-        .task-card:hover {
-            transform: translateY(-2px);
-            box-shadow: 0 6px 14px
-                rgba(15, 23, 42, 0.08);
+            overflow-wrap: anywhere;
         }
 
         .task-number {
             display: inline-block;
             font-size: 11px;
             font-weight: 700;
-            color: #2563eb;
+            color: #2256bd;
             background: #eff6ff;
             padding: 5px 8px;
             border-radius: 5px;
@@ -475,7 +470,7 @@
         }
 
         .task-card.next-task {
-            border: 2px solid #2563eb;
+            border: 2px solid #2256bd;
         }
 
         .next-task-label {
@@ -510,12 +505,11 @@
             color: #1d4ed8;
             font-size: 13px;
             font-weight: 600;
-            transition: 0.2s;
         }
 
         .report-bug-button:hover {
             background: #dbeafe;
-            border-color: #2563eb;
+            border-color: #2256bd;
         }
 
         /* ==================================
@@ -548,9 +542,7 @@
         }
 
         .status-form select:focus {
-            border-color: #2563eb;
-            box-shadow: 0 0 0 2px
-                rgba(37, 99, 235, 0.1);
+            border-color: #2256bd;
         }
 
         .status-form select:disabled {
@@ -572,30 +564,16 @@
             padding: 11px 16px;
             border: none;
             border-radius: 8px;
-            background: linear-gradient(
-                135deg,
-                #2563eb,
-                #4f46e5
-            );
+            background: #2256bd;
             color: #ffffff;
             font-size: 14px;
             font-weight: 600;
             cursor: pointer;
-            transition: all 0.3s ease;
-        }
-
-        .run-ai-button:hover:not(:disabled) {
-            filter: brightness(0.92);
-            transform: translateY(-2px);
-            box-shadow: 0 5px 12px
-                rgba(37, 99, 235, 0.18);
         }
 
         .run-ai-button:disabled {
             background: #94a3b8;
             cursor: not-allowed;
-            transform: none;
-            box-shadow: none;
         }
 
         .approve-button {
@@ -666,9 +644,7 @@
         }
 
         .review-form textarea:focus {
-            border-color: #2563eb;
-            box-shadow: 0 0 0 2px
-                rgba(37, 99, 235, 0.1);
+            border-color: #2256bd;
         }
 
         /* ==================================
@@ -705,7 +681,7 @@
         .github-link {
             display: block;
             margin-top: 8px;
-            color: #2563eb;
+            color: #2256bd;
             text-decoration: none;
             font-size: 12px;
             font-weight: 600;
@@ -735,7 +711,7 @@
         .refresh-button {
             display: inline-block;
             text-decoration: none;
-            color: #2563eb;
+            color: #2256bd;
             background: #ffffff;
             border: 1px solid #bfdbfe;
             border-radius: 7px;
@@ -767,7 +743,6 @@
                 grid-template-columns:
                     repeat(3, minmax(0, 1fr));
             }
-
         }
 
         @media (max-width: 1000px) {
@@ -776,12 +751,11 @@
                 grid-template-columns:
                     repeat(2, minmax(250px, 1fr));
             }
-
         }
 
         @media (max-width: 650px) {
 
-            body {
+            .workflow-page {
                 padding: 15px;
             }
 
@@ -832,1495 +806,1393 @@
             .loading-card {
                 padding: 25px;
             }
-
         }
 
-        @media (prefers-reduced-motion: reduce) {
-
-            *,
-            *::before,
-            *::after {
-                animation-duration: 0.01ms !important;
-                transition-duration: 0.01ms !important;
-            }
-
-        }
-
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
     </style>
-
 </head>
-
 <body>
-
-    <div class="container">
-
-        <!-- ==================================
-             PAGE HEADER
-        ================================== -->
-
-        <div class="header">
-
-            <div>
-
-                <h1>Project Task Board</h1>
-
-                <p>
-                    {{ problem.client.name }}
-                    |
-                    {{ problem.description|truncatechars:90 }}
-                </p>
-
-            </div>
-
-            <div class="header-actions">
-
-                <a href="{% url 'bug_reports' problem.id %}"
-                   class="bug-reports-link">
-
-                    🐞 View Bug Reports
-
-                </a>
-
-                <a class="btn" href="{% url 'run_history' problem.id %}">Run Log</a>
-
-                <a href="{% url 'project_skill' problem.id %}"
-                   class="bug-reports-link">
-
-                    Project Skill File
-
-                </a>
-
-                <a href="{% url 'technical_plan' problem.id %}"
-                   class="back-link">
-
-                    Back to Technical Plan
-
-                </a>
-
-            </div>
-
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
         </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-        <!-- ==================================
-             DJANGO MESSAGES
-        ================================== -->
+            <!-- ==================================
+                 PAGE HEADER
+            ================================== -->
 
-        {% if messages %}
+            <div class="header">
 
-            <div class="django-messages">
+                <div>
 
-                {% for message in messages %}
+                    <h1>Project Task Board</h1>
 
-                    <div class="alert-message {{ message.tags }}"
-                         role="status">
+                    <p>
+                        {{ problem.client.name }}
+                        |
+                        {{ problem.description|truncatechars:90 }}
+                    </p>
 
-                        {{ message }}
+                </div>
+
+                <div class="header-actions">
+
+                    <a href="{% url 'bug_reports' problem.id %}"
+                       class="bug-reports-link">
+
+                        🐞 View Bug Reports
+
+                    </a>
+
+                    <a class="btn" href="{% url 'run_history' problem.id %}">Run Log</a>
+
+                    <a href="{% url 'project_skill' problem.id %}"
+                       class="bug-reports-link">
+
+                        Project Skill File
+
+                    </a>
+
+                    <a href="{% url 'technical_plan' problem.id %}"
+                       class="back-link">
+
+                        Back to Technical Plan
+
+                    </a>
+
+                </div>
+
+            </div>
+
+            <!-- ==================================
+                 DJANGO MESSAGES
+            ================================== -->
+
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
+                </div>
+            {% endif %}
+
+            <!-- ==================================
+                 AI EXECUTION PANEL
+            ================================== -->
+
+            <div class="execution-panel">
+
+                <div class="execution-content">
+
+                    <h2>🤖 AI Development Runner</h2>
+
+                    <p>
+                        Automatically select and execute the next
+                        Ready for AI task in development order.
+                        Generated changes will be submitted for
+                        human review.
+                    </p>
+
+                    <div id="executionStatus"
+                         class="execution-status idle"
+                         role="status"
+                         aria-live="polite">
+
+                        Checking task availability...
 
                     </div>
 
-                {% endfor %}
-
-            </div>
-
-        {% endif %}
-
-        <!-- ==================================
-             AI EXECUTION PANEL
-        ================================== -->
-
-        <div class="execution-panel">
-
-            <div class="execution-content">
-
-                <h2>🤖 AI Development Runner</h2>
-
-                <p>
-                    Automatically select and execute the next
-                    Ready for AI task in development order.
-                    Generated changes will be submitted for
-                    human review.
-                </p>
-
-                <div id="executionStatus"
-                     class="execution-status idle"
-                     role="status"
-                     aria-live="polite">
-
-                    Checking task availability...
-
                 </div>
 
-            </div>
+                <div class="execution-actions">
 
-            <div class="execution-actions">
+                    <form method="POST"
+                          action="{% url 'run_next_ai_task' problem.id %}"
+                          class="next-ai-form ai-execution-form"
+                          id="nextAiForm"
+                          data-loading-message="Selecting and executing the next Ready for AI task.">
 
-                <form method="POST"
-                      action="{% url 'run_next_ai_task' problem.id %}"
-                      class="next-ai-form ai-execution-form"
-                      id="nextAiForm"
-                      data-loading-message="Selecting and executing the next Ready for AI task.">
+                        {% csrf_token %}
 
-                    {% csrf_token %}
+                        <button type="submit"
+                                class="next-ai-button"
+                                id="nextAiButton"
+                                disabled>
 
-                    <button type="submit"
-                            class="next-ai-button"
-                            id="nextAiButton"
-                            disabled>
+                            ▶ Run Next AI Task
 
-                        ▶ Run Next AI Task
+                        </button>
 
-                    </button>
+                    </form>
 
-                </form>
+                    <span class="execution-note"
+                          id="executionNote">
 
-                <span class="execution-note"
-                      id="executionNote">
+                        Tasks are selected in development order.
 
-                    Tasks are selected in development order.
-
-                </span>
-
-                <a href="{% url 'task_board' problem.id %}"
-                   class="refresh-button">
-
-                    ↻ Refresh Task Board
-
-                </a>
-
-                <noscript>
-
-                    <p class="warning-text">
-                        Enable JavaScript to use the
-                        Run Next AI Task button.
-                    </p>
-
-                </noscript>
-
-            </div>
-
-        </div>
-
-        <!-- ==================================
-             TASK STATISTICS
-        ================================== -->
-
-        <div class="statistics-grid">
-
-            <div class="stat-card backlog-stat">
-
-                <h3>Backlog</h3>
-
-                <div class="stat-value"
-                     id="backlogCount">—</div>
-
-            </div>
-
-            <div class="stat-card">
-
-                <h3>Ready for AI</h3>
-
-                <div class="stat-value"
-                     id="readyCount">—</div>
-
-            </div>
-
-            <div class="stat-card building-stat">
-
-                <h3>AI Building</h3>
-
-                <div class="stat-value"
-                     id="buildingCount">—</div>
-
-            </div>
-
-            <div class="stat-card review-stat">
-
-                <h3>Needs Human Check</h3>
-
-                <div class="stat-value"
-                     id="reviewCount">—</div>
-
-            </div>
-
-            <div class="stat-card done-stat">
-
-                <h3>Done</h3>
-
-                <div class="stat-value"
-                     id="doneCount">—</div>
-
-            </div>
-
-            <div class="stat-card sent-back-stat">
-
-                <h3>Sent Back</h3>
-
-                <div class="stat-value"
-                     id="sentBackCount">—</div>
-
-            </div>
-
-        </div>
-
-        <!-- ==================================
-             TASK BOARD
-        ================================== -->
-
-        <div class="board">
-
-            <!-- ==================================
-                 BACKLOG COLUMN
-            ================================== -->
-
-            <div class="column"
-                 data-column="backlog">
-
-                <div class="column-header">
-
-                    <h2>Backlog</h2>
-
-                    <span class="column-label">
-                        Backlog
                     </span>
 
+                    <a href="{% url 'task_board' problem.id %}"
+                       class="refresh-button">
+
+                        ↻ Refresh Task Board
+
+                    </a>
+
+                    <noscript>
+
+                        <p class="warning-text">
+                            Enable JavaScript to use the
+                            Run Next AI Task button.
+                        </p>
+
+                    </noscript>
+
                 </div>
-
-                {% for task in tasks %}
-
-                    {% if task.status == 'backlog' %}
-
-                        <div class="task-card"
-                             data-status="backlog"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
-
-                            <span class="task-number">
-
-                                Task #{{ task.task_order }}
-
-                            </span>
-
-                            <h3>{{ task.title }}</h3>
-
-                            <p>{{ task.description }}</p>
-
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
-
-                                🐞 Report Bug
-
-                            </a>
-
-                            <form method="POST"
-                                  class="status-form">
-
-                                {% csrf_token %}
-
-                                <input type="hidden"
-                                       name="task_id"
-                                       value="{{ task.id }}">
-
-                                <input type="hidden"
-                                       name="action"
-                                       value="update_status">
-
-                                <label for="status-{{ task.id }}">
-
-                                    Update Status
-
-                                </label>
-
-                                <select name="status"
-                                        id="status-{{ task.id }}"
-                                        onchange="this.form.requestSubmit()">
-
-                                    <option value="backlog"
-                                            selected>
-
-                                        Backlog
-
-                                    </option>
-
-                                    <option value="ready_ai">
-
-                                        Ready for AI
-
-                                    </option>
-
-                                </select>
-
-                            </form>
-
-                        </div>
-
-                    {% endif %}
-
-                {% endfor %}
 
             </div>
 
             <!-- ==================================
-                 READY FOR AI COLUMN
+                 TASK STATISTICS
             ================================== -->
 
-            <div class="column"
-                 data-column="ready_ai">
+            <div class="statistics-grid">
 
-                <div class="column-header">
+                <div class="stat-card backlog-stat">
 
-                    <h2>Ready for AI</h2>
+                    <h3>Backlog</h3>
 
-                    <span class="column-label">
-
-                        Ready
-
-                    </span>
+                    <div class="stat-value"
+                         id="backlogCount">—</div>
 
                 </div>
 
-                {% for task in tasks %}
+                <div class="stat-card">
 
-                    {% if task.status == 'ready_ai' %}
+                    <h3>Ready for AI</h3>
 
-                        <div class="task-card"
-                             data-status="ready_ai"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
+                    <div class="stat-value"
+                         id="readyCount">—</div>
 
-                            <span class="task-number">
+                </div>
 
-                                Task #{{ task.task_order }}
+                <div class="stat-card building-stat">
 
-                            </span>
+                    <h3>AI Building</h3>
 
-                            <span class="next-task-label">
+                    <div class="stat-value"
+                         id="buildingCount">—</div>
 
-                                Next Eligible Task
+                </div>
 
-                            </span>
+                <div class="stat-card review-stat">
 
-                            <h3>{{ task.title }}</h3>
+                    <h3>Needs Human Check</h3>
 
-                            <p>{{ task.description }}</p>
+                    <div class="stat-value"
+                         id="reviewCount">—</div>
 
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
+                </div>
 
-                                🐞 Report Bug
+                <div class="stat-card done-stat">
 
-                            </a>
+                    <h3>Done</h3>
 
-                            <form method="POST"
-                                  class="status-form">
+                    <div class="stat-value"
+                         id="doneCount">—</div>
 
-                                {% csrf_token %}
+                </div>
 
-                                <input type="hidden"
-                                       name="task_id"
-                                       value="{{ task.id }}">
+                <div class="stat-card sent-back-stat">
 
-                                <input type="hidden"
-                                       name="action"
-                                       value="update_status">
+                    <h3>Sent Back</h3>
 
-                                <label for="status-{{ task.id }}">
+                    <div class="stat-value"
+                         id="sentBackCount">—</div>
 
-                                    Update Status
-
-                                </label>
-
-                                <select name="status"
-                                        id="status-{{ task.id }}"
-                                        onchange="this.form.requestSubmit()">
-
-                                    <option value="backlog">
-
-                                        Backlog
-
-                                    </option>
-
-                                    <option value="ready_ai"
-                                            selected>
-
-                                        Ready for AI
-
-                                    </option>
-
-                                </select>
-
-                            </form>
-
-                            <form method="POST"
-                                  action="{% url 'run_ai_task' problem.id task.id %}"
-                                  class="run-ai-form ai-execution-form"
-                                  data-loading-message="AI is implementing the selected development task.">
-
-                                {% csrf_token %}
-
-                                <button type="submit"
-                                        class="run-ai-button ai-execution-button">
-
-                                    🤖 Run AI
-
-                                </button>
-
-                            </form>
-
-                        </div>
-
-                    {% endif %}
-
-                {% endfor %}
+                </div>
 
             </div>
 
             <!-- ==================================
-                 AI BUILDING COLUMN
+                 TASK BOARD
             ================================== -->
 
-            <div class="column"
-                 data-column="ai_building">
+            <div class="board">
 
-                <div class="column-header">
+                <!-- ==================================
+                     BACKLOG COLUMN
+                ================================== -->
 
-                    <h2>AI Building</h2>
+                <div class="column"
+                     data-column="backlog">
 
-                    <span class="column-label">
+                    <div class="column-header">
 
-                        Building
+                        <h2>Backlog</h2>
 
-                    </span>
+                        <span class="column-label">
+                            Backlog
+                        </span>
 
-                </div>
+                    </div>
 
-                {% for task in tasks %}
+                    {% for task in tasks %}
 
-                    {% if task.status == 'ai_building' %}
+                        {% if task.status == 'backlog' %}
 
-                        <div class="task-card"
-                             data-status="ai_building"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
+                            <div class="task-card"
+                                 data-status="backlog"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
 
-                            <span class="task-number">
+                                <span class="task-number">
 
-                                Task #{{ task.task_order }}
+                                    Task #{{ task.task_order }}
 
-                            </span>
+                                </span>
 
-                            <h3>{{ task.title }}</h3>
+                                <h3>{{ task.title }}</h3>
 
-                            <p>{{ task.description }}</p>
+                                <p>{{ task.description }}</p>
 
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
 
-                                🐞 Report Bug
+                                    🐞 Report Bug
 
-                            </a>
+                                </a>
 
-                            <div class="review-info building">
+                                <form method="POST"
+                                      class="status-form">
 
-                                <strong>
+                                    {% csrf_token %}
 
-                                    AI Execution In Progress
+                                    <input type="hidden"
+                                           name="task_id"
+                                           value="{{ task.id }}">
 
-                                </strong>
+                                    <input type="hidden"
+                                           name="action"
+                                           value="update_status">
 
-                                <p>
+                                    <label for="status-{{ task.id }}">
 
-                                    BuildPilot is processing this
-                                    development task. Refresh the
-                                    board to check its latest status.
+                                        Update Status
 
-                                </p>
+                                    </label>
+
+                                    <select name="status"
+                                            id="status-{{ task.id }}"
+                                            onchange="this.form.requestSubmit()">
+
+                                        <option value="backlog"
+                                                selected>
+
+                                            Backlog
+
+                                        </option>
+
+                                        <option value="ready_ai">
+
+                                            Ready for AI
+
+                                        </option>
+
+                                    </select>
+
+                                </form>
 
                             </div>
 
-                            <a href="{% url 'task_board' problem.id %}"
-                               class="refresh-button">
+                        {% endif %}
 
-                                ↻ Refresh Status
-
-                            </a>
-
-                        </div>
-
-                    {% endif %}
-
-                {% endfor %}
-
-            </div>
-
-            <!-- ==================================
-                 NEEDS HUMAN CHECK COLUMN
-            ================================== -->
-
-            <div class="column"
-                 data-column="needs_human_check">
-
-                <div class="column-header">
-
-                    <h2>Needs Human Check</h2>
-
-                    <span class="column-label">
-
-                        Review
-
-                    </span>
+                    {% endfor %}
 
                 </div>
 
-                {% for task in tasks %}
+                <!-- ==================================
+                     READY FOR AI COLUMN
+                ================================== -->
 
-                    {% if task.status == 'needs_human_check' %}
+                <div class="column"
+                     data-column="ready_ai">
 
-                        <div class="task-card"
-                             data-status="needs_human_check"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
+                    <div class="column-header">
 
-                            <span class="task-number">
+                        <h2>Ready for AI</h2>
 
-                                Task #{{ task.task_order }}
+                        <span class="column-label">
 
-                            </span>
+                            Ready
 
-                            <h3>{{ task.title }}</h3>
+                        </span>
 
-                            <p>{{ task.description }}</p>
+                    </div>
 
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
+                    {% for task in tasks %}
 
-                                🐞 Report Bug
+                        {% if task.status == 'ready_ai' %}
 
-                            </a>
+                            <div class="task-card"
+                                 data-status="ready_ai"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
 
-                            <div class="review-info">
+                                <span class="task-number">
 
-                                <strong>
+                                    Task #{{ task.task_order }}
 
-                                    Human Review Required
+                                </span>
 
-                                </strong>
+                                <span class="next-task-label">
 
-                                <p>
+                                    Next Eligible Task
 
-                                    Review the AI-generated changes
-                                    and GitHub pull request before
-                                    approving this task.
+                                </span>
 
-                                </p>
+                                <h3>{{ task.title }}</h3>
 
-                            </div>
+                                <p>{{ task.description }}</p>
 
-                            {% if task.run_summary %}
-                                <h4>AI execution summary</h4>
-                                <p>{{ task.run_summary }}</p>
-                            {% endif %}
-                            {% if task.changed_files %}
-                                <h4>Changed files</h4>
-                                <ul>{% for path in task.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
-                            {% endif %}
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
 
-                            {% if task.ai_branch or task.pull_request_url %}
+                                    🐞 Report Bug
 
-                                <div class="github-info">
+                                </a>
 
-                                    {% if task.ai_branch %}
+                                <form method="POST"
+                                      class="status-form">
 
-                                        <strong>AI Branch</strong>
+                                    {% csrf_token %}
 
-                                        <code class="branch-name">
+                                    <input type="hidden"
+                                           name="task_id"
+                                           value="{{ task.id }}">
 
-                                            {{ task.ai_branch }}
+                                    <input type="hidden"
+                                           name="action"
+                                           value="update_status">
 
-                                        </code>
+                                    <label for="status-{{ task.id }}">
 
-                                    {% endif %}
+                                        Update Status
 
-                                    {% if task.pull_request_url %}
+                                    </label>
 
-                                        <a href="{{ task.pull_request_url }}"
-                                           target="_blank"
-                                           rel="noopener noreferrer"
-                                           class="github-link">
+                                    <select name="status"
+                                            id="status-{{ task.id }}"
+                                            onchange="this.form.requestSubmit()">
 
-                                            View Pull Request ↗
+                                        <option value="backlog">
 
-                                        </a>
+                                            Backlog
 
-                                    {% endif %}
+                                        </option>
 
-                                </div>
+                                        <option value="ready_ai"
+                                                selected>
 
-                            {% endif %}
+                                            Ready for AI
 
-                            {% if not task.ai_branch or not task.pull_request_url %}
+                                        </option>
 
-                                <div class="warning-text">
+                                    </select>
 
-                                    GitHub branch or pull request
-                                    details are missing.
-                                    Verify the task before approval.
-
-                                </div>
-
-                            {% endif %}
-
-                            <!-- APPROVE TASK -->
-
-                            <form method="POST"
-                                  class="run-ai-form human-review-form"
-                                  data-review-action="approve">
-
-                                {% csrf_token %}
-
-                                <input type="hidden"
-                                       name="task_id"
-                                       value="{{ task.id }}">
-
-                                <input type="hidden"
-                                       name="action"
-                                       value="approve">
-
-                                <button type="submit"
-                                        class="run-ai-button approve-button"
-                                        {% if not task.ai_branch or not task.pull_request_url %}disabled{% endif %}>
-
-                                    ✓ Approve
-
-                                </button>
-
-                            </form>
-
-                            <!-- SEND BACK TASK -->
-
-                            <form method="POST"
-                                  class="review-form human-review-form"
-                                  data-review-action="send_back">
-
-                                {% csrf_token %}
-
-                                <input type="hidden"
-                                       name="task_id"
-                                       value="{{ task.id }}">
-
-                                <input type="hidden"
-                                       name="action"
-                                       value="send_back">
-
-                                <label for="feedback-{{ task.id }}">
-
-                                    Feedback for AI (Required)
-
-                                </label>
-
-                                <textarea
-                                    id="feedback-{{ task.id }}"
-                                    name="review_comment"
-                                    rows="3"
-                                    required
-                                    placeholder="Explain what needs to be fixed..."
-                                ></textarea>
-
-                                <button type="submit"
-                                        class="run-ai-button send-back-button"
-                                        style="margin-top: 10px;">
-
-                                    ↩ Send Back
-
-                                </button>
-
-                            </form>
-
-                        </div>
-
-                    {% endif %}
-
-                {% endfor %}
-
-            </div>
-
-            <!-- ==================================
-                 DONE COLUMN
-            ================================== -->
-
-            <div class="column"
-                 data-column="done">
-
-                <div class="column-header">
-
-                    <h2>Done</h2>
-
-                    <span class="column-label">
-
-                        Completed
-
-                    </span>
-
-                </div>
-
-                {% for task in tasks %}
-
-                    {% if task.status == 'done' %}
-
-                        <div class="task-card"
-                             data-status="done"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
-
-                            <span class="task-number">
-
-                                Task #{{ task.task_order }}
-
-                            </span>
-
-                            <h3>{{ task.title }}</h3>
-
-                            <p>{{ task.description }}</p>
-
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
-
-                                🐞 Report Bug
-
-                            </a>
-
-                            <div class="review-info approved">
-
-                                ✓ Approved by human reviewer
-
-                                {% if task.reviewed_at %}
-
-                                    <p>
-
-                                        Approved:
-                                        {{ task.reviewed_at|date:"d M Y, h:i A" }}
-
-                                    </p>
-
-                                {% endif %}
-
-                            </div>
-
-                            {% if task.ai_branch or task.pull_request_url %}
-
-                                <div class="github-info">
-
-                                    {% if task.ai_branch %}
-
-                                        <strong>AI Branch</strong>
-
-                                        <code class="branch-name">
-
-                                            {{ task.ai_branch }}
-
-                                        </code>
-
-                                    {% endif %}
-
-                                    {% if task.pull_request_url %}
-
-                                        <a href="{{ task.pull_request_url }}"
-                                           target="_blank"
-                                           rel="noopener noreferrer"
-                                           class="github-link">
-
-                                            View Pull Request ↗
-
-                                        </a>
-
-                                    {% endif %}
-
-                                </div>
-
-                            {% endif %}
-
-                        </div>
-
-                    {% endif %}
-
-                {% endfor %}
-
-            </div>
-
-            <!-- ==================================
-                 SENT BACK COLUMN
-            ================================== -->
-
-            <div class="column"
-                 data-column="sent_back">
-
-                <div class="column-header">
-
-                    <h2>Sent Back</h2>
-
-                    <span class="column-label">
-
-                        Rework
-
-                    </span>
-
-                </div>
-
-                {% for task in tasks %}
-
-                    {% if task.status == 'sent_back' %}
-
-                        <div class="task-card"
-                             data-status="sent_back"
-                             data-task-id="{{ task.id }}"
-                             data-task-order="{{ task.task_order }}">
-
-                            <span class="task-number">
-
-                                Task #{{ task.task_order }}
-
-                            </span>
-
-                            <h3>{{ task.title }}</h3>
-
-                            <p>{{ task.description }}</p>
-
-                            <a href="{% url 'report_bug' problem.id task.id %}"
-                               class="report-bug-button">
-
-                                🐞 Report Bug
-
-                            </a>
-
-                            {% if task.review_comment %}
-
-                                <div class="review-info feedback">
-
-                                    <strong>
-
-                                        Human Review Feedback
-
-                                    </strong>
-
-                                    <p>
-
-                                        {{ task.review_comment }}
-
-                                    </p>
-
-                                    {% if task.reviewed_at %}
-
-                                        <small>
-
-                                            Reviewed:
-                                            {{ task.reviewed_at|date:"d M Y, h:i A" }}
-
-                                        </small>
-
-                                    {% endif %}
-
-                                </div>
-
-                            {% endif %}
-
-                            {% if task.ai_branch and task.pull_request_url %}
-
-                                <div class="github-info">
-
-                                    <strong>
-
-                                        Existing AI Branch
-
-                                    </strong>
-
-                                    <code class="branch-name">
-
-                                        {{ task.ai_branch }}
-
-                                    </code>
-
-                                    <a href="{{ task.pull_request_url }}"
-                                       target="_blank"
-                                       rel="noopener noreferrer"
-                                       class="github-link">
-
-                                        View Existing Pull Request ↗
-
-                                    </a>
-
-                                </div>
+                                </form>
 
                                 <form method="POST"
                                       action="{% url 'run_ai_task' problem.id task.id %}"
                                       class="run-ai-form ai-execution-form"
-                                      data-loading-message="AI is applying human feedback to the existing implementation.">
+                                      data-loading-message="AI is implementing the selected development task.">
 
                                     {% csrf_token %}
 
                                     <button type="submit"
-                                            class="run-ai-button ai-execution-button"
-                                            {% if not task.review_comment %}disabled{% endif %}>
+                                            class="run-ai-button ai-execution-button">
 
-                                        🤖 Re-run AI with Feedback
+                                        🤖 Run AI
 
                                     </button>
 
                                 </form>
 
-                            {% else %}
+                            </div>
 
-                                <div class="warning-text">
+                        {% endif %}
 
-                                    Existing GitHub branch or
-                                    pull request details are missing.
+                    {% endfor %}
+
+                </div>
+
+                <!-- ==================================
+                     AI BUILDING COLUMN
+                ================================== -->
+
+                <div class="column"
+                     data-column="ai_building">
+
+                    <div class="column-header">
+
+                        <h2>AI Building</h2>
+
+                        <span class="column-label">
+
+                            Building
+
+                        </span>
+
+                    </div>
+
+                    {% for task in tasks %}
+
+                        {% if task.status == 'ai_building' %}
+
+                            <div class="task-card"
+                                 data-status="ai_building"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
+
+                                <span class="task-number">
+
+                                    Task #{{ task.task_order }}
+
+                                </span>
+
+                                <h3>{{ task.title }}</h3>
+
+                                <p>{{ task.description }}</p>
+
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
+
+                                    🐞 Report Bug
+
+                                </a>
+
+                                <div class="review-info building">
+
+                                    <strong>
+
+                                        AI Execution In Progress
+
+                                    </strong>
+
+                                    <p>
+
+                                        BuildPilot is processing this
+                                        development task. Refresh the
+                                        board to check its latest status.
+
+                                    </p>
 
                                 </div>
 
-                            {% endif %}
+                                <a href="{% url 'task_board' problem.id %}"
+                                   class="refresh-button">
 
-                            {% if not task.review_comment %}
+                                    ↻ Refresh Status
 
-                                <div class="warning-text">
+                                </a>
 
-                                    Human review feedback is required
-                                    before running this task again.
+                            </div>
+
+                        {% endif %}
+
+                    {% endfor %}
+
+                </div>
+
+                <!-- ==================================
+                     NEEDS HUMAN CHECK COLUMN
+                ================================== -->
+
+                <div class="column"
+                     data-column="needs_human_check">
+
+                    <div class="column-header">
+
+                        <h2>Needs Human Check</h2>
+
+                        <span class="column-label">
+
+                            Review
+
+                        </span>
+
+                    </div>
+
+                    {% for task in tasks %}
+
+                        {% if task.status == 'needs_human_check' %}
+
+                            <div class="task-card"
+                                 data-status="needs_human_check"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
+
+                                <span class="task-number">
+
+                                    Task #{{ task.task_order }}
+
+                                </span>
+
+                                <h3>{{ task.title }}</h3>
+
+                                <p>{{ task.description }}</p>
+
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
+
+                                    🐞 Report Bug
+
+                                </a>
+
+                                <div class="review-info">
+
+                                    <strong>
+
+                                        Human Review Required
+
+                                    </strong>
+
+                                    <p>
+
+                                        Review the AI-generated changes
+                                        and GitHub pull request before
+                                        approving this task.
+
+                                    </p>
 
                                 </div>
 
-                            {% endif %}
+                                {% if task.run_summary %}
+                                    <h4>AI execution summary</h4>
+                                    <p>{{ task.run_summary }}</p>
+                                {% endif %}
+                                {% if task.changed_files %}
+                                    <h4>Changed files</h4>
+                                    <ul>{% for path in task.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>
+                                {% endif %}
 
-                        </div>
+                                {% if task.ai_branch or task.pull_request_url %}
 
-                    {% endif %}
+                                    <div class="github-info">
 
-                {% endfor %}
+                                        {% if task.ai_branch %}
+
+                                            <strong>AI Branch</strong>
+
+                                            <code class="branch-name">
+
+                                                {{ task.ai_branch }}
+
+                                            </code>
+
+                                        {% endif %}
+
+                                        {% if task.pull_request_url %}
+
+                                            <a href="{{ task.pull_request_url }}"
+                                               target="_blank"
+                                               rel="noopener noreferrer"
+                                               class="github-link">
+
+                                                View Pull Request ↗
+
+                                            </a>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                {% endif %}
+
+                                {% if not task.ai_branch or not task.pull_request_url %}
+
+                                    <div class="warning-text">
+
+                                        GitHub branch or pull request
+                                        details are missing.
+                                        Verify the task before approval.
+
+                                    </div>
+
+                                {% endif %}
+
+                                <!-- APPROVE TASK -->
+
+                                <form method="POST"
+                                      class="run-ai-form human-review-form"
+                                      data-review-action="approve">
+
+                                    {% csrf_token %}
+
+                                    <input type="hidden"
+                                           name="task_id"
+                                           value="{{ task.id }}">
+
+                                    <input type="hidden"
+                                           name="action"
+                                           value="approve">
+
+                                    <button type="submit"
+                                            class="run-ai-button approve-button"
+                                            {% if not task.ai_branch or not task.pull_request_url %}disabled{% endif %}>
+
+                                        ✓ Approve
+
+                                    </button>
+
+                                </form>
+
+                                <!-- SEND BACK TASK -->
+
+                                <form method="POST"
+                                      class="review-form human-review-form"
+                                      data-review-action="send_back">
+
+                                    {% csrf_token %}
+
+                                    <input type="hidden"
+                                           name="task_id"
+                                           value="{{ task.id }}">
+
+                                    <input type="hidden"
+                                           name="action"
+                                           value="send_back">
+
+                                    <label for="feedback-{{ task.id }}">
+
+                                        Feedback for AI (Required)
+
+                                    </label>
+
+                                    <textarea
+                                        id="feedback-{{ task.id }}"
+                                        name="review_comment"
+                                        rows="3"
+                                        required
+                                        placeholder="Explain what needs to be fixed..."
+                                    ></textarea>
+
+                                    <button type="submit"
+                                            class="run-ai-button send-back-button"
+                                            style="margin-top: 10px;">
+
+                                        ↩ Send Back
+
+                                    </button>
+
+                                </form>
+
+                            </div>
+
+                        {% endif %}
+
+                    {% endfor %}
+
+                </div>
+
+                <!-- ==================================
+                     DONE COLUMN
+                ================================== -->
+
+                <div class="column"
+                     data-column="done">
+
+                    <div class="column-header">
+
+                        <h2>Done</h2>
+
+                        <span class="column-label">
+
+                            Completed
+
+                        </span>
+
+                    </div>
+
+                    {% for task in tasks %}
+
+                        {% if task.status == 'done' %}
+
+                            <div class="task-card"
+                                 data-status="done"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
+
+                                <span class="task-number">
+
+                                    Task #{{ task.task_order }}
+
+                                </span>
+
+                                <h3>{{ task.title }}</h3>
+
+                                <p>{{ task.description }}</p>
+
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
+
+                                    🐞 Report Bug
+
+                                </a>
+
+                                <div class="review-info approved">
+
+                                    ✓ Approved by human reviewer
+
+                                    {% if task.reviewed_at %}
+
+                                        <p>
+
+                                            Approved:
+                                            {{ task.reviewed_at|date:"d M Y, h:i A" }}
+
+                                        </p>
+
+                                    {% endif %}
+
+                                </div>
+
+                                {% if task.ai_branch or task.pull_request_url %}
+
+                                    <div class="github-info">
+
+                                        {% if task.ai_branch %}
+
+                                            <strong>AI Branch</strong>
+
+                                            <code class="branch-name">
+
+                                                {{ task.ai_branch }}
+
+                                            </code>
+
+                                        {% endif %}
+
+                                        {% if task.pull_request_url %}
+
+                                            <a href="{{ task.pull_request_url }}"
+                                               target="_blank"
+                                               rel="noopener noreferrer"
+                                               class="github-link">
+
+                                                View Pull Request ↗
+
+                                            </a>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                {% endif %}
+
+                            </div>
+
+                        {% endif %}
+
+                    {% endfor %}
+
+                </div>
+
+                <!-- ==================================
+                     SENT BACK COLUMN
+                ================================== -->
+
+                <div class="column"
+                     data-column="sent_back">
+
+                    <div class="column-header">
+
+                        <h2>Sent Back</h2>
+
+                        <span class="column-label">
+
+                            Rework
+
+                        </span>
+
+                    </div>
+
+                    {% for task in tasks %}
+
+                        {% if task.status == 'sent_back' %}
+
+                            <div class="task-card"
+                                 data-status="sent_back"
+                                 data-task-id="{{ task.id }}"
+                                 data-task-order="{{ task.task_order }}">
+
+                                <span class="task-number">
+
+                                    Task #{{ task.task_order }}
+
+                                </span>
+
+                                <h3>{{ task.title }}</h3>
+
+                                <p>{{ task.description }}</p>
+
+                                <a href="{% url 'report_bug' problem.id task.id %}"
+                                   class="report-bug-button">
+
+                                    🐞 Report Bug
+
+                                </a>
+
+                                {% if task.review_comment %}
+
+                                    <div class="review-info feedback">
+
+                                        <strong>
+
+                                            Human Review Feedback
+
+                                        </strong>
+
+                                        <p>
+
+                                            {{ task.review_comment }}
+
+                                        </p>
+
+                                        {% if task.reviewed_at %}
+
+                                            <small>
+
+                                                Reviewed:
+                                                {{ task.reviewed_at|date:"d M Y, h:i A" }}
+
+                                            </small>
+
+                                        {% endif %}
+
+                                    </div>
+
+                                {% endif %}
+
+                                {% if task.ai_branch and task.pull_request_url %}
+
+                                    <div class="github-info">
+
+                                        <strong>
+
+                                            Existing AI Branch
+
+                                        </strong>
+
+                                        <code class="branch-name">
+
+                                            {{ task.ai_branch }}
+
+                                        </code>
+
+                                        <a href="{{ task.pull_request_url }}"
+                                           target="_blank"
+                                           rel="noopener noreferrer"
+                                           class="github-link">
+
+                                            View Existing Pull Request ↗
+
+                                        </a>
+
+                                    </div>
+
+                                    <form method="POST"
+                                          action="{% url 'run_ai_task' problem.id task.id %}"
+                                          class="run-ai-form ai-execution-form"
+                                          data-loading-message="AI is applying human feedback to the existing implementation.">
+
+                                        {% csrf_token %}
+
+                                        <button type="submit"
+                                                class="run-ai-button ai-execution-button"
+                                                {% if not task.review_comment %}disabled{% endif %}>
+
+                                            🤖 Re-run AI with Feedback
+
+                                        </button>
+
+                                    </form>
+
+                                {% else %}
+
+                                    <div class="warning-text">
+
+                                        Existing GitHub branch or
+                                        pull request details are missing.
+
+                                    </div>
+
+                                {% endif %}
+
+                                {% if not task.review_comment %}
+
+                                    <div class="warning-text">
+
+                                        Human review feedback is required
+                                        before running this task again.
+
+                                    </div>
+
+                                {% endif %}
+
+                            </div>
+
+                        {% endif %}
+
+                    {% endfor %}
+
+                </div>
 
             </div>
 
         </div>
 
-    </div>
+        <!-- ==================================
+             AI LOADING OVERLAY
+        ================================== -->
 
-    <!-- ==================================
-         AI LOADING OVERLAY
-    ================================== -->
+        <div class="loading-overlay"
+             id="loadingOverlay"
+             role="status"
+             aria-live="polite"
+             aria-hidden="true">
 
-    <div class="loading-overlay"
-         id="loadingOverlay"
-         role="status"
-         aria-live="polite"
-         aria-hidden="true">
+            <div class="loading-card">
 
-        <div class="loading-card">
 
-            <div class="spinner"
-                 aria-hidden="true"></div>
+                <h2>AI Execution in Progress</h2>
 
-            <h2>AI Execution in Progress</h2>
+                <p id="loadingMessage">
 
-            <p id="loadingMessage">
+                    BuildPilot is processing your task.
 
-                BuildPilot is processing your task.
+                </p>
 
-            </p>
+                <div class="loading-note">
 
-            <div class="loading-note">
+                    The AI may inspect repository files,
+                    generate code, commit changes and create
+                    a pull request.
 
-                The AI may inspect repository files,
-                generate code, commit changes and create
-                a pull request.
+                    <br><br>
 
-                <br><br>
+                    Please wait for the execution to finish.
+                    Do not submit another AI task.
 
-                Please wait for the execution to finish.
-                Do not submit another AI task.
+                </div>
 
             </div>
 
         </div>
 
-    </div>
+        <!-- ==================================
+             JAVASCRIPT
+        ================================== -->
 
-    <!-- ==================================
-         JAVASCRIPT
-    ================================== -->
+        <script>
 
-    <script>
+            document.addEventListener(
+                "DOMContentLoaded",
+                function () {
 
-        document.addEventListener(
-            "DOMContentLoaded",
-            function () {
+                    let submissionInProgress = false;
 
-                let submissionInProgress = false;
+                    const nextAiButton =
+                        document.getElementById("nextAiButton");
 
-                const nextAiButton =
-                    document.getElementById("nextAiButton");
+                    const executionStatus =
+                        document.getElementById("executionStatus");
 
-                const executionStatus =
-                    document.getElementById("executionStatus");
+                    const executionNote =
+                        document.getElementById("executionNote");
 
-                const executionNote =
-                    document.getElementById("executionNote");
+                    const loadingOverlay =
+                        document.getElementById("loadingOverlay");
 
-                const loadingOverlay =
-                    document.getElementById("loadingOverlay");
+                    const loadingMessage =
+                        document.getElementById("loadingMessage");
 
-                const loadingMessage =
-                    document.getElementById("loadingMessage");
-
-                const aiForms =
-                    document.querySelectorAll(
-                        ".ai-execution-form"
-                    );
-
-                const reviewForms =
-                    document.querySelectorAll(
-                        ".human-review-form"
-                    );
-
-                const statusForms =
-                    document.querySelectorAll(
-                        ".status-form"
-                    );
-
-                const aiButtons =
-                    document.querySelectorAll(
-                        ".ai-execution-button"
-                    );
-
-                const initiallyDisabledButtons =
-                    new Map();
-
-                aiButtons.forEach(function (button) {
-
-                    initiallyDisabledButtons.set(
-                        button,
-                        button.disabled
-                    );
-
-                });
-
-                // ==================================
-                // 1. COUNT TASKS
-                // ==================================
-
-                function getTaskCounts() {
-
-                    const counts = {
-                        backlog: 0,
-                        ready_ai: 0,
-                        ai_building: 0,
-                        needs_human_check: 0,
-                        done: 0,
-                        sent_back: 0
-                    };
-
-                    document.querySelectorAll(
-                        ".task-card[data-status]"
-                    ).forEach(function (card) {
-
-                        const status =
-                            card.dataset.status;
-
-                        if (
-                            Object.prototype.hasOwnProperty.call(
-                                counts,
-                                status
-                            )
-                        ) {
-
-                            counts[status] += 1;
-
-                        }
-
-                    });
-
-                    return counts;
-
-                }
-
-                // ==================================
-                // 2. UPDATE STATISTICS
-                // ==================================
-
-                function updateStatistics(counts) {
-
-                    document.getElementById(
-                        "backlogCount"
-                    ).textContent = counts.backlog;
-
-                    document.getElementById(
-                        "readyCount"
-                    ).textContent = counts.ready_ai;
-
-                    document.getElementById(
-                        "buildingCount"
-                    ).textContent = counts.ai_building;
-
-                    document.getElementById(
-                        "reviewCount"
-                    ).textContent = counts.needs_human_check;
-
-                    document.getElementById(
-                        "doneCount"
-                    ).textContent = counts.done;
-
-                    document.getElementById(
-                        "sentBackCount"
-                    ).textContent = counts.sent_back;
-
-                }
-
-                // ==================================
-                // 3. DISPLAY EMPTY COLUMNS
-                // ==================================
-
-                function updateEmptyColumns() {
-
-                    const emptyMessages = {
-                        backlog:
-                            "No tasks in backlog.",
-
-                        ready_ai:
-                            "No tasks ready for AI.",
-
-                        ai_building:
-                            "No AI tasks currently running.",
-
-                        needs_human_check:
-                            "No tasks awaiting human review.",
-
-                        done:
-                            "No completed tasks yet.",
-
-                        sent_back:
-                            "No tasks sent back for rework."
-                    };
-
-                    document.querySelectorAll(
-                        ".column[data-column]"
-                    ).forEach(function (column) {
-
-                        const cards =
-                            column.querySelectorAll(
-                                ".task-card"
-                            );
-
-                        const existingMessage =
-                            column.querySelector(
-                                ".empty-message"
-                            );
-
-                        if (cards.length === 0) {
-
-                            if (!existingMessage) {
-
-                                const message =
-                                    document.createElement("div");
-
-                                message.className =
-                                    "empty-message";
-
-                                message.textContent =
-                                    emptyMessages[
-                                        column.dataset.column
-                                    ] || "No tasks available.";
-
-                                column.appendChild(message);
-
-                            }
-
-                        } else if (existingMessage) {
-
-                            existingMessage.remove();
-
-                        }
-
-                    });
-
-                }
-
-                // ==================================
-                // 4. FIND NEXT ELIGIBLE TASK
-                // ==================================
-
-                function highlightNextTask() {
-
-                    document.querySelectorAll(
-                        ".next-task"
-                    ).forEach(function (card) {
-
-                        card.classList.remove("next-task");
-
-                    });
-
-                    const readyCards = Array.from(
+                    const aiForms =
                         document.querySelectorAll(
-                            '.task-card[data-status="ready_ai"]'
-                        )
-                    );
-
-                    readyCards.sort(function (first, second) {
-
-                        const orderDifference =
-                            Number(first.dataset.taskOrder) -
-                            Number(second.dataset.taskOrder);
-
-                        if (orderDifference !== 0) {
-
-                            return orderDifference;
-
-                        }
-
-                        return (
-                            Number(first.dataset.taskId) -
-                            Number(second.dataset.taskId)
+                            ".ai-execution-form"
                         );
 
-                    });
-
-                    if (readyCards.length > 0) {
-
-                        readyCards[0].classList.add(
-                            "next-task"
+                    const reviewForms =
+                        document.querySelectorAll(
+                            ".human-review-form"
                         );
 
-                        return readyCards[0];
+                    const statusForms =
+                        document.querySelectorAll(
+                            ".status-form"
+                        );
 
-                    }
+                    const aiButtons =
+                        document.querySelectorAll(
+                            ".ai-execution-button"
+                        );
 
-                    return null;
-
-                }
-
-                // ==================================
-                // 5. UPDATE AI BUTTON AVAILABILITY
-                // ==================================
-
-                function updateExecutionPanel(counts) {
-
-                    const nextTask = highlightNextTask();
-
-                    executionStatus.className =
-                        "execution-status";
+                    const initiallyDisabledButtons =
+                        new Map();
 
                     aiButtons.forEach(function (button) {
 
-                        button.disabled =
-                            initiallyDisabledButtons.get(button) ||
-                            counts.ai_building > 0 ||
-                            submissionInProgress;
+                        initiallyDisabledButtons.set(
+                            button,
+                            button.disabled
+                        );
 
                     });
 
-                    if (counts.ai_building > 0) {
+                    // ==================================
+                    // 1. COUNT TASKS
+                    // ==================================
 
-                        nextAiButton.disabled = true;
+                    function getTaskCounts() {
 
-                        executionStatus.classList.add(
-                            "running"
-                        );
+                        const counts = {
+                            backlog: 0,
+                            ready_ai: 0,
+                            ai_building: 0,
+                            needs_human_check: 0,
+                            done: 0,
+                            sent_back: 0
+                        };
 
-                        executionStatus.textContent =
-                            "AI task marked as building";
+                        document.querySelectorAll(
+                            ".task-card[data-status]"
+                        ).forEach(function (card) {
 
-                        executionNote.textContent =
-                            "Wait for the current task to finish.";
-
-                        return;
-
-                    }
-
-                    if (counts.ready_ai === 0) {
-
-                        nextAiButton.disabled = true;
-
-                        executionStatus.classList.add(
-                            "idle"
-                        );
-
-                        executionStatus.textContent =
-                            "No tasks ready for AI";
-
-                        executionNote.textContent =
-                            "Move a backlog task to Ready for AI.";
-
-                        return;
-
-                    }
-
-                    nextAiButton.disabled =
-                        submissionInProgress;
-
-                    executionStatus.classList.add(
-                        "ready"
-                    );
-
-                    executionStatus.textContent =
-                        counts.ready_ai +
-                        " task(s) ready for AI";
-
-                    if (nextTask) {
-
-                        const taskTitle =
-                            nextTask.querySelector("h3");
-
-                        executionNote.textContent =
-                            "Next: Task #" +
-                            nextTask.dataset.taskOrder +
-                            " — " +
-                            (
-                                taskTitle
-                                    ? taskTitle.textContent.trim()
-                                    : "Ready task"
-                            );
-
-                    }
-
-                }
-
-                // ==================================
-                // 6. AI EXECUTION LOADING STATE
-                // ==================================
-
-                function showLoading(message) {
-
-                    loadingMessage.textContent =
-                        message ||
-                        "BuildPilot is processing your task.";
-
-                    loadingOverlay.classList.add(
-                        "active"
-                    );
-
-                    loadingOverlay.setAttribute(
-                        "aria-hidden",
-                        "false"
-                    );
-
-                    document.body.style.overflow =
-                        "hidden";
-
-                }
-
-                // ==================================
-                // 7. PREVENT DUPLICATE SUBMISSIONS
-                // ==================================
-
-                function disableActionControls() {
-
-                    document.querySelectorAll(
-                        'button[type="submit"], .status-form select'
-                    ).forEach(function (control) {
-
-                        control.disabled = true;
-
-                    });
-
-                }
-
-                // ==================================
-                // 8. HANDLE AI EXECUTION
-                // ==================================
-
-                aiForms.forEach(function (form) {
-
-                    form.addEventListener(
-                        "submit",
-                        function (event) {
-
-                            if (submissionInProgress) {
-
-                                event.preventDefault();
-
-                                return;
-
-                            }
-
-                            const counts = getTaskCounts();
-
-                            if (counts.ai_building > 0) {
-
-                                event.preventDefault();
-
-                                alert(
-                                    "An AI task is already marked as building. " +
-                                    "Refresh the board before continuing."
-                                );
-
-                                return;
-
-                            }
+                            const status =
+                                card.dataset.status;
 
                             if (
-                                form.id === "nextAiForm" &&
-                                counts.ready_ai === 0
+                                Object.prototype.hasOwnProperty.call(
+                                    counts,
+                                    status
+                                )
                             ) {
 
-                                event.preventDefault();
-
-                                alert(
-                                    "No tasks are currently Ready for AI."
-                                );
-
-                                return;
+                                counts[status] += 1;
 
                             }
 
-                            submissionInProgress = true;
+                        });
 
-                            const button =
-                                form.querySelector(
-                                    'button[type="submit"]'
+                        return counts;
+
+                    }
+
+                    // ==================================
+                    // 2. UPDATE STATISTICS
+                    // ==================================
+
+                    function updateStatistics(counts) {
+
+                        document.getElementById(
+                            "backlogCount"
+                        ).textContent = counts.backlog;
+
+                        document.getElementById(
+                            "readyCount"
+                        ).textContent = counts.ready_ai;
+
+                        document.getElementById(
+                            "buildingCount"
+                        ).textContent = counts.ai_building;
+
+                        document.getElementById(
+                            "reviewCount"
+                        ).textContent = counts.needs_human_check;
+
+                        document.getElementById(
+                            "doneCount"
+                        ).textContent = counts.done;
+
+                        document.getElementById(
+                            "sentBackCount"
+                        ).textContent = counts.sent_back;
+
+                    }
+
+                    // ==================================
+                    // 3. DISPLAY EMPTY COLUMNS
+                    // ==================================
+
+                    function updateEmptyColumns() {
+
+                        const emptyMessages = {
+                            backlog:
+                                "No tasks in backlog.",
+
+                            ready_ai:
+                                "No tasks ready for AI.",
+
+                            ai_building:
+                                "No AI tasks currently running.",
+
+                            needs_human_check:
+                                "No tasks awaiting human review.",
+
+                            done:
+                                "No completed tasks yet.",
+
+                            sent_back:
+                                "No tasks sent back for rework."
+                        };
+
+                        document.querySelectorAll(
+                            ".column[data-column]"
+                        ).forEach(function (column) {
+
+                            const cards =
+                                column.querySelectorAll(
+                                    ".task-card"
                                 );
 
-                            if (button) {
+                            const existingMessage =
+                                column.querySelector(
+                                    ".empty-message"
+                                );
 
-                                button.textContent =
-                                    "AI is processing...";
+                            if (cards.length === 0) {
+
+                                if (!existingMessage) {
+
+                                    const message =
+                                        document.createElement("div");
+
+                                    message.className =
+                                        "empty-message";
+
+                                    message.textContent =
+                                        emptyMessages[
+                                            column.dataset.column
+                                        ] || "No tasks available.";
+
+                                    column.appendChild(message);
+
+                                }
+
+                            } else if (existingMessage) {
+
+                                existingMessage.remove();
 
                             }
 
-                            showLoading(
-                                form.dataset.loadingMessage
+                        });
+
+                    }
+
+                    // ==================================
+                    // 4. FIND NEXT ELIGIBLE TASK
+                    // ==================================
+
+                    function highlightNextTask() {
+
+                        document.querySelectorAll(
+                            ".next-task"
+                        ).forEach(function (card) {
+
+                            card.classList.remove("next-task");
+
+                        });
+
+                        const readyCards = Array.from(
+                            document.querySelectorAll(
+                                '.task-card[data-status="ready_ai"]'
+                            )
+                        );
+
+                        readyCards.sort(function (first, second) {
+
+                            const orderDifference =
+                                Number(first.dataset.taskOrder) -
+                                Number(second.dataset.taskOrder);
+
+                            if (orderDifference !== 0) {
+
+                                return orderDifference;
+
+                            }
+
+                            return (
+                                Number(first.dataset.taskId) -
+                                Number(second.dataset.taskId)
                             );
 
-                            disableActionControls();
+                        });
+
+                        if (readyCards.length > 0) {
+
+                            readyCards[0].classList.add(
+                                "next-task"
+                            );
+
+                            return readyCards[0];
 
                         }
-                    );
 
-                });
+                        return null;
 
-                // ==================================
-                // 9. HANDLE HUMAN REVIEW
-                // ==================================
+                    }
 
-                reviewForms.forEach(function (form) {
+                    // ==================================
+                    // 5. UPDATE AI BUTTON AVAILABILITY
+                    // ==================================
 
-                    form.addEventListener(
-                        "submit",
-                        function (event) {
+                    function updateExecutionPanel(counts) {
 
-                            if (submissionInProgress) {
+                        const nextTask = highlightNextTask();
 
-                                event.preventDefault();
+                        executionStatus.className =
+                            "execution-status";
 
-                                return;
+                        aiButtons.forEach(function (button) {
 
-                            }
+                            button.disabled =
+                                initiallyDisabledButtons.get(button) ||
+                                counts.ai_building > 0 ||
+                                submissionInProgress;
 
-                            const action =
-                                form.dataset.reviewAction;
+                        });
 
-                            if (action === "approve") {
+                        if (counts.ai_building > 0) {
 
-                                const confirmed = confirm(
-                                    "Have you reviewed the generated code " +
-                                    "and verified the pull request? " +
-                                    "Approve this task?"
+                            nextAiButton.disabled = true;
+
+                            executionStatus.classList.add(
+                                "running"
+                            );
+
+                            executionStatus.textContent =
+                                "AI task marked as building";
+
+                            executionNote.textContent =
+                                "Wait for the current task to finish.";
+
+                            return;
+
+                        }
+
+                        if (counts.ready_ai === 0) {
+
+                            nextAiButton.disabled = true;
+
+                            executionStatus.classList.add(
+                                "idle"
+                            );
+
+                            executionStatus.textContent =
+                                "No tasks ready for AI";
+
+                            executionNote.textContent =
+                                "Move a backlog task to Ready for AI.";
+
+                            return;
+
+                        }
+
+                        nextAiButton.disabled =
+                            submissionInProgress;
+
+                        executionStatus.classList.add(
+                            "ready"
+                        );
+
+                        executionStatus.textContent =
+                            counts.ready_ai +
+                            " task(s) ready for AI";
+
+                        if (nextTask) {
+
+                            const taskTitle =
+                                nextTask.querySelector("h3");
+
+                            executionNote.textContent =
+                                "Next: Task #" +
+                                nextTask.dataset.taskOrder +
+                                " — " +
+                                (
+                                    taskTitle
+                                        ? taskTitle.textContent.trim()
+                                        : "Ready task"
                                 );
 
-                                if (!confirmed) {
+                        }
+
+                    }
+
+                    // ==================================
+                    // 6. AI EXECUTION LOADING STATE
+                    // ==================================
+
+                    function showLoading(message) {
+
+                        loadingMessage.textContent =
+                            message ||
+                            "BuildPilot is processing your task.";
+
+                        loadingOverlay.classList.add(
+                            "active"
+                        );
+
+                        loadingOverlay.setAttribute(
+                            "aria-hidden",
+                            "false"
+                        );
+
+                        document.body.style.overflow =
+                            "hidden";
+
+                    }
+
+                    // ==================================
+                    // 7. PREVENT DUPLICATE SUBMISSIONS
+                    // ==================================
+
+                    function disableActionControls() {
+
+                        document.querySelectorAll(
+                            'button[type="submit"], .status-form select'
+                        ).forEach(function (control) {
+
+                            control.disabled = true;
+
+                        });
+
+                    }
+
+                    // ==================================
+                    // 8. HANDLE AI EXECUTION
+                    // ==================================
+
+                    aiForms.forEach(function (form) {
+
+                        form.addEventListener(
+                            "submit",
+                            function (event) {
+
+                                if (submissionInProgress) {
 
                                     event.preventDefault();
 
@@ -2328,42 +2200,72 @@
 
                                 }
 
-                            }
+                                const counts = getTaskCounts();
 
-                            if (action === "send_back") {
+                                if (counts.ai_building > 0) {
 
-                                const feedback =
-                                    form.querySelector(
-                                        'textarea[name="review_comment"]'
+                                    event.preventDefault();
+
+                                    alert(
+                                        "An AI task is already marked as building. " +
+                                        "Refresh the board before continuing."
                                     );
 
+                                    return;
+
+                                }
+
                                 if (
-                                    !feedback ||
-                                    !feedback.value.trim()
+                                    form.id === "nextAiForm" &&
+                                    counts.ready_ai === 0
                                 ) {
 
                                     event.preventDefault();
 
                                     alert(
-                                        "Please provide feedback before " +
-                                        "sending the task back."
+                                        "No tasks are currently Ready for AI."
                                     );
-
-                                    if (feedback) {
-
-                                        feedback.focus();
-
-                                    }
 
                                     return;
 
                                 }
 
-                                const confirmed = confirm(
-                                    "Send this task back to AI for rework?"
+                                submissionInProgress = true;
+
+                                const button =
+                                    form.querySelector(
+                                        'button[type="submit"]'
+                                    );
+
+                                if (button) {
+
+                                    button.textContent =
+                                        "AI is processing...";
+
+                                }
+
+                                showLoading(
+                                    form.dataset.loadingMessage
                                 );
 
-                                if (!confirmed) {
+                                disableActionControls();
+
+                            }
+                        );
+
+                    });
+
+                    // ==================================
+                    // 9. HANDLE HUMAN REVIEW
+                    // ==================================
+
+                    reviewForms.forEach(function (form) {
+
+                        form.addEventListener(
+                            "submit",
+                            function (event) {
+
+                                if (submissionInProgress) {
 
                                     event.preventDefault();
 
@@ -2371,90 +2273,151 @@
 
                                 }
 
+                                const action =
+                                    form.dataset.reviewAction;
+
+                                if (action === "approve") {
+
+                                    const confirmed = confirm(
+                                        "Have you reviewed the generated code " +
+                                        "and verified the pull request? " +
+                                        "Approve this task?"
+                                    );
+
+                                    if (!confirmed) {
+
+                                        event.preventDefault();
+
+                                        return;
+
+                                    }
+
+                                }
+
+                                if (action === "send_back") {
+
+                                    const feedback =
+                                        form.querySelector(
+                                            'textarea[name="review_comment"]'
+                                        );
+
+                                    if (
+                                        !feedback ||
+                                        !feedback.value.trim()
+                                    ) {
+
+                                        event.preventDefault();
+
+                                        alert(
+                                            "Please provide feedback before " +
+                                            "sending the task back."
+                                        );
+
+                                        if (feedback) {
+
+                                            feedback.focus();
+
+                                        }
+
+                                        return;
+
+                                    }
+
+                                    const confirmed = confirm(
+                                        "Send this task back to AI for rework?"
+                                    );
+
+                                    if (!confirmed) {
+
+                                        event.preventDefault();
+
+                                        return;
+
+                                    }
+
+                                }
+
+                                submissionInProgress = true;
+
+                                disableActionControls();
+
                             }
+                        );
 
-                            submissionInProgress = true;
+                    });
 
-                            disableActionControls();
+                    // ==================================
+                    // 10. HANDLE STATUS UPDATES
+                    // ==================================
 
-                        }
-                    );
+                    statusForms.forEach(function (form) {
 
-                });
+                        form.addEventListener(
+                            "submit",
+                            function (event) {
 
-                // ==================================
-                // 10. HANDLE STATUS UPDATES
-                // ==================================
+                                if (submissionInProgress) {
 
-                statusForms.forEach(function (form) {
+                                    event.preventDefault();
 
-                    form.addEventListener(
-                        "submit",
+                                    return;
+
+                                }
+
+                                submissionInProgress = true;
+
+                                /*
+                                Do not disable the selected status
+                                before the browser submits the form.
+                                Disabled fields are not submitted.
+                                */
+
+                                document.querySelectorAll(
+                                    'button[type="submit"]'
+                                ).forEach(function (button) {
+
+                                    button.disabled = true;
+
+                                });
+
+                            }
+                        );
+
+                    });
+
+                    // ==================================
+                    // 11. INITIALIZE TASK BOARD
+                    // ==================================
+
+                    const counts = getTaskCounts();
+
+                    updateStatistics(counts);
+
+                    updateEmptyColumns();
+
+                    updateExecutionPanel(counts);
+
+                    // ==================================
+                    // 12. HANDLE BROWSER BACK NAVIGATION
+                    // ==================================
+
+                    window.addEventListener(
+                        "pageshow",
                         function (event) {
 
-                            if (submissionInProgress) {
+                            if (event.persisted) {
 
-                                event.preventDefault();
-
-                                return;
+                                window.location.reload();
 
                             }
-
-                            submissionInProgress = true;
-
-                            /*
-                            Do not disable the selected status
-                            before the browser submits the form.
-                            Disabled fields are not submitted.
-                            */
-
-                            document.querySelectorAll(
-                                'button[type="submit"]'
-                            ).forEach(function (button) {
-
-                                button.disabled = true;
-
-                            });
 
                         }
                     );
 
-                });
+                }
+            );
 
-                // ==================================
-                // 11. INITIALIZE TASK BOARD
-                // ==================================
-
-                const counts = getTaskCounts();
-
-                updateStatistics(counts);
-
-                updateEmptyColumns();
-
-                updateExecutionPanel(counts);
-
-                // ==================================
-                // 12. HANDLE BROWSER BACK NAVIGATION
-                // ==================================
-
-                window.addEventListener(
-                    "pageshow",
-                    function (event) {
-
-                        if (event.persisted) {
-
-                            window.location.reload();
-
-                        }
-
-                    }
-                );
-
-            }
-        );
-
-    </script>
-
+        </script>
+    </main>
 </body>
-
 </html>

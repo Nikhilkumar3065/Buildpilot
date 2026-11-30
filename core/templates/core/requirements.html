@@ -1,18 +1,136 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>BuildPilot - Requirements Document</title>
     <style>
+        * { box-sizing: border-box; }
         body {
+            margin: 0;
+            background: #f4f6fa;
+            color: #23364d;
+            font: 1rem / 1.55 Arial, Helvetica, sans-serif;
+        }
+        h1, h2, h3, p, dl { margin: 0; }
+        h1, h2, h3 { color: #112744; line-height: 1.2; overflow-wrap: anywhere; }
+        h1 { font-size: 2rem; }
+        h2 { font-size: 1.3rem; }
+        h3 { font-size: 1.125rem; }
+        p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        :focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+
+        .container {
+            width: 94%;
+            max-width: 1088px;
+            margin: 0 auto;
+        }
+
+        .stack { display: grid; gap: 1rem; }
+
+        .topbar { background: #fff; border-bottom: 1px solid #dce4ee; }
+        .topbar-inner {
+            min-height: 4.25rem;
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: .75rem 2rem;
+            padding-block: .625rem;
+        }
+        .brand {
+            display: inline-flex;
+            align-items: center;
+            gap: .55rem;
+            color: #112744;
+            font-size: 1.2rem;
+            font-weight: 700;
+
+            text-decoration: none;
+        }
+
+        .nav-links { display: flex; flex-wrap: wrap; gap: .25rem; }
+        .nav-link {
+            display: inline-flex;
+            min-height: 44px;
+            align-items: center;
+            padding: .45rem .7rem;
+            border-radius: 7px;
+            color: #52647a;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+        }
+        .nav-link:hover, .nav-link[aria-current="page"] { background: #edf3ff; color: #194597; }
+        .signout { margin-left: auto; }
+
+        .button {
+            display: inline-flex;
+            min-height: 44px;
+            justify-content: center;
+            align-items: center;
+            padding: .55rem .9rem;
+            border: 1px solid transparent;
+            border-radius: 7px;
+            cursor: pointer;
+            font: inherit;
+            font-size: .925rem;
+            font-weight: 700;
+            line-height: 1.35;
+            text-align: center;
+            text-decoration: none;
+        }
+        .button.primary { background: #2256bd; color: #fff; }
+        .button.primary:hover { background: #194597; }
+        .button.secondary { background: #fff; border-color: #dce4ee; color: #112744; }
+        .button.secondary:hover { background: #edf3ff; border-color: #c8d6eb; }
+
+        .form { display: grid; gap: 1rem; justify-items: start; }
+        .form .field, .form .alert { width: 100%; min-width: 0; }
+        .field { display: grid; gap: .3rem; }
+        .form label { color: #112744; font-size: .925rem; font-weight: 700; }
+        .form input:not([type="hidden"]), .form select, .form textarea {
+            width: 100%;
+            min-width: 0;
+            min-height: 44px;
+            padding: .55rem .7rem;
+            border: 1px solid #b8c6d8;
+            border-radius: 7px;
+            background: #fff;
+            color: #23364d;
+            font: inherit;
+        }
+        .form textarea { resize: vertical; }
+        .form [aria-invalid="true"] { border-color: #a02534; }
+        .helptext { color: #52647a; font-size: .85rem; }
+        .helptext ul { margin: 0; padding-left: 1.2rem; }
+
+        .alert {
+            padding: .65rem .8rem;
+            border: 1px solid #c7d6ee;
+            border-radius: 7px;
+            background: #edf3ff;
+            color: #112744;
+        }
+
+        .empty { color: #52647a; }
+
+        @media (max-width: 44rem) {
+            .topbar-inner { gap: .25rem 1rem; }
+            .nav-links { order: 1; flex-basis: 100%; }
+        }
+        @media (max-width: 30rem) {
+            .nav-link { padding-inline: .55rem; }
+        }
+
+        .workflow-page {
             font-family: Arial, sans-serif;
-            background: #f4f6fb;
+            background: #f4f6fa;
             margin: 0;
             padding: 30px;
         }
 
-        .container {
+        .workflow-container {
             max-width: 850px;
             margin: auto;
             background: white;
@@ -21,7 +139,7 @@
         }
 
         h1, h2 {
-            color: #243b64;
+            color: #112744;
         }
 
         .section {
@@ -63,107 +181,186 @@
             color: green;
             font-weight: bold;
         }
+
+        .alert.error { background: #fff1f2; color: #a02534; }
+        .alert.warning { background: #fff8e5; color: #674a0e; }
+        .alert.success { background: #edf9f0; color: #205332; }
+        .errorlist { color: #a02534; padding-left: 20px; }
     </style>
 </head>
 <body>
-
-<div class="container">
-
-    <h1>BuildPilot</h1>
-    <h2>Requirements Document</h2>
-
-    <p><strong>Client:</strong> {{ problem.client.name }}</p>
-
-    <p><strong>Problem:</strong> {{ problem.description }}</p>
-
-    {% if document %}
-
-        <p><strong>Status:</strong> {{ document.get_status_display }}</p>
-
-        <h3>Document Versions</h3>
-
-        {% for version in versions %}
-            <div class="version">
-                Version {{ version.version_number }}
-                - {{ version.created_at }}
-            </div>
-        {% endfor %}
-
-        {% if document.status == 'approved' %}
-
-    <p class="approved">Approved by client</p>
-
-    <a href="{% url 'technical_plan' problem.id %}">continue to technical plan</a>
-
-{% else %}
-
-    <form method="POST">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="approve">
-
-        <button type="submit">
-            Approved by client
-        </button>
-    </form>
-
-            <h3>Edit Requirements Document</h3>
-
-            <form method="POST">
+    <header class="topbar">
+        <div class="container topbar-inner">
+            <a class="brand" href="{% url 'home' %}">BuildPilot</a>
+            <nav class="nav-links" aria-label="Main navigation">
+                <a class="nav-link" href="{% url 'home' %}">Home</a>
+                <a class="nav-link" href="{% url 'clients' %}">Clients</a>
+                <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+            </nav>
+            <form class="signout" method="post" action="{% url 'logout' %}">
                 {% csrf_token %}
+                <button class="button secondary" type="submit">Sign Out</button>
+            </form>
+        </div>
+    </header>
+    <main id="main" class="workflow-page">
+        <div class="workflow-container">
 
-                <div class="section">
-                    <label>Problem</label>
-                    {{ form.problem_statement }}
+            <h1>Requirements Document</h1>
+            {% if messages %}
+                <div class="stack" aria-label="Notifications">
+                    {% for message in messages %}
+                        <p class="alert {{ message.tags }}" role="status">{{ message }}</p>
+                    {% endfor %}
                 </div>
+            {% endif %}
 
-                <div class="section">
-                    <label>Users</label>
-                    {{ form.users }}
-                </div>
+            <p><strong>Client:</strong> {{ problem.client.name }}</p>
 
-                <div class="section">
-                    <label>Must Do</label>
-                    {{ form.must_do }}
-                </div>
+            <p><strong>Problem:</strong> {{ problem.description }}</p>
 
-                <div class="section">
-                    <label>Must Not Do</label>
-                    {{ form.must_not_do }}
-                </div>
+            {% if document %}
 
-                <div class="section">
-                    <label>Success Criteria</label>
-                    {{ form.success_criteria }}
-                </div>
+                <p><strong>Status:</strong> {{ document.get_status_display }}</p>
 
-                <div class="section">
-                    <label>Open Questions</label>
-                    {{ form.open_questions }}
-                </div>
+                <h3>Document Versions</h3>
 
-                <button type="submit">Save New Version</button>
+                {% for version in versions %}
+                    <details class="version">
+                        <summary>Version {{ version.version_number }} &middot; {{ version.created_at }}</summary>
+                        <dl class="stack">
+                            <div><dt>Problem</dt><dd>{{ version.problem_statement|linebreaksbr }}</dd></div>
+                            <div><dt>Users</dt><dd>{{ version.users|linebreaksbr }}</dd></div>
+                            <div><dt>Must do</dt><dd>{{ version.must_do|linebreaksbr }}</dd></div>
+                            <div><dt>Must not do</dt><dd>{{ version.must_not_do|linebreaksbr }}</dd></div>
+                            <div><dt>Success criteria</dt><dd>{{ version.success_criteria|linebreaksbr }}</dd></div>
+                            {% if version.open_questions %}
+                                <div><dt>Open questions</dt><dd>{{ version.open_questions|linebreaksbr }}</dd></div>
+                            {% endif %}
+                        </dl>
+                    </details>
+                {% empty %}
+                    <p class="empty">No versions have been saved.</p>
+                {% endfor %}
+
+                {% if document.status == 'approved' %}
+
+            <p class="approved">Approved by client</p>
+
+            <a href="{% url 'technical_plan' problem.id %}">continue to technical plan</a>
+
+        {% else %}
+
+            <form class="form" method="POST" data-submit-once>
+                {% csrf_token %}
+                <input type="hidden" name="action" value="approve">
+
+                <button class="button primary" type="submit">
+                    Approve Requirements
+                </button>
             </form>
 
-        {% endif %}
+                    <h3>Edit Requirements Document</h3>
 
-    {% else %}
+                    <form class="form" method="POST" data-submit-once>
+                        {% csrf_token %}
 
-        <p>Requirements document has not been generated yet.</p>
-        <form method="POST">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="generate">
+                        <div class="field">
+                            <label for="{{ form.problem_statement.id_for_label }}">Problem</label>
+                            {{ form.problem_statement }}
+                            {% if form.problem_statement.help_text %}
+                                <div class="helptext" id="{{ form.problem_statement.auto_id }}_helptext">{{ form.problem_statement.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.problem_statement.errors }}
+                        </div>
 
-            <button type="submit">
-                Generate Requirements with AI
-            </button>
-        </form>
+                        <div class="field">
+                            <label for="{{ form.users.id_for_label }}">Users</label>
+                            {{ form.users }}
+                            {% if form.users.help_text %}
+                                <div class="helptext" id="{{ form.users.auto_id }}_helptext">{{ form.users.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.users.errors }}
+                        </div>
 
-    {% endif %}
+                        <div class="field">
+                            <label for="{{ form.must_do.id_for_label }}">Must Do</label>
+                            {{ form.must_do }}
+                            {% if form.must_do.help_text %}
+                                <div class="helptext" id="{{ form.must_do.auto_id }}_helptext">{{ form.must_do.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.must_do.errors }}
+                        </div>
 
-    <br><br>
-    <a href="{% url 'brainstorm' problem.id %}">Back to Brainstorming</a>
+                        <div class="field">
+                            <label for="{{ form.must_not_do.id_for_label }}">Must Not Do</label>
+                            {{ form.must_not_do }}
+                            {% if form.must_not_do.help_text %}
+                                <div class="helptext" id="{{ form.must_not_do.auto_id }}_helptext">{{ form.must_not_do.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.must_not_do.errors }}
+                        </div>
 
-</div>
+                        <div class="field">
+                            <label for="{{ form.success_criteria.id_for_label }}">Success Criteria</label>
+                            {{ form.success_criteria }}
+                            {% if form.success_criteria.help_text %}
+                                <div class="helptext" id="{{ form.success_criteria.auto_id }}_helptext">{{ form.success_criteria.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.success_criteria.errors }}
+                        </div>
 
+                        <div class="field">
+                            <label for="{{ form.open_questions.id_for_label }}">Open Questions</label>
+                            {{ form.open_questions }}
+                            {% if form.open_questions.help_text %}
+                                <div class="helptext" id="{{ form.open_questions.auto_id }}_helptext">{{ form.open_questions.help_text|safe }}</div>
+                            {% endif %}
+                            {{ form.open_questions.errors }}
+                        </div>
+
+                        <button class="button primary" type="submit">Save New Version</button>
+                    </form>
+
+                {% endif %}
+
+            {% else %}
+
+                <p>Requirements document has not been generated yet.</p>
+                <form class="form" method="POST" data-submit-once>
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="generate">
+
+                    <button class="button primary" type="submit">
+                        Generate Requirements with AI
+                    </button>
+                </form>
+
+            {% endif %}
+
+            <br><br>
+            <a href="{% url 'brainstorm' problem.id %}">Back to Brainstorming</a>
+            <a href="{% url 'problems' %}">Client Problems</a>
+            <a href="{% url 'home' %}">Dashboard</a>
+
+        </div>
+    </main>
+    <script>
+        document.querySelectorAll("form[data-submit-once]").forEach((form) => {
+            let submitted = false;
+            form.addEventListener("submit", (event) => {
+                if (submitted) {
+                    event.preventDefault();
+                    return;
+                }
+                submitted = true;
+                form.setAttribute("aria-busy", "true");
+            });
+            window.addEventListener("pageshow", () => {
+                submitted = false;
+                form.removeAttribute("aria-busy");
+            });
+        });
+    </script>
 </body>
 </html>

@@ -1,6 +1,5 @@
 from unittest.mock import patch
-
-from django.test import SimpleTestCase, TestCase, TransactionTestCase, Client as DjangoClient
+from django.test import SimpleTestCase, TestCase, TransactionTestCase, Client as DjangoClient, override_settings
 from django.contrib.auth.models import User
 from django.urls import reverse
 
@@ -662,6 +661,40 @@ class WorkspaceSecurityTests(TestCase):
         self.assertEqual(browser.get(reverse("logout")).status_code, 405)
         self.assertRedirects(browser.post(reverse("logout")), reverse("login"))
 
+    @override_settings(SIGNUP_ENABLED=False)
+    def test_signup_disabled_blocks_registration_but_existing_user_can_sign_in(self):
+        browser = DjangoClient()
+        signup = reverse("signup")
+        self.assertEqual(browser.get(signup).status_code, 403)
+        self.assertEqual(browser.post(signup, {
+            "username": "blocked_demo_signup",
+            "password1": "ScopeGuard-Strong-42",
+            "password2": "ScopeGuard-Strong-42",
+            "workspace_name": "Blocked demo workspace",
+        }).status_code, 403)
+        self.assertFalse(User.objects.filter(username="blocked_demo_signup").exists())
+        self.assertFalse(Workspace.objects.filter(name="Blocked demo workspace").exists())
+        response = browser.post(reverse("login"), {
+            "username": self.user_a.username, "password": "TestPassword123!",
+        })
+        self.assertRedirects(response, reverse("home"))
+        self.assertContains(browser.get(reverse("clients")), self.client_a.name)
+
+    @override_settings(SIGNUP_ENABLED=True)
+    def test_signup_enabled_creates_workspace_and_signs_in(self):
+        browser = DjangoClient()
+        response = browser.post(reverse("signup"), {
+            "username": "local_demo_signup",
+            "password1": "ScopeGuard-Strong-42",
+            "password2": "ScopeGuard-Strong-42",
+            "workspace_name": "Local demo workspace",
+        })
+        self.assertRedirects(response, reverse("home"))
+        self.assertTrue(WorkspaceMember.objects.filter(
+            user__username="local_demo_signup", workspace__name="Local demo workspace",
+        ).exists())
+        self.assertContains(browser.get(reverse("home")), "Local demo workspace")
+
     def test_cannot_directly_set_execution_and_review_statuses(self):
         for status in ("ai_building", "needs_human_check", "sent_back"):
             with self.subTest(status=status):
@@ -694,6 +727,41 @@ class WorkspaceSecurityTests(TestCase):
             call_command("run_ai_timer", enable=True, once=True)
         execute.assert_not_called()
 
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.execution.run_ai_build")
+    def test_timer_records_success_and_stops_on_quota(self, build):
+        from django.core.management import CommandError, call_command
+        import requests
+        from .ai_service import MODEL_NAME, run_ai_build
+        from .models import AIRun
+
+        for task in (self.task_a, self.task_b):
+            task.status = "ready_ai"
+            task.save(update_fields=["status"])
+        first, second = sorted((self.task_a, self.task_b), key=lambda task: (task.task_order, task.pk))
+        build.side_effect = lambda **args: successful_build(args["required_branch"], args["base_branch"])
+        call_command("run_ai_timer", enable=True, once=True)
+        first.refresh_from_db()
+        self.assertEqual(first.status, "needs_human_check")
+        self.assertEqual(AIRun.objects.get(task=first).model, MODEL_NAME)
+
+        response = requests.Response()
+        response.status_code = 429
+        response._content = b"Too Many Requests"
+        build.side_effect = run_ai_build
+        with (
+            patch("core.ai_service.OPENROUTER_API_KEY", "test-key"),
+            patch("core.ai_service.requests.post", return_value=response) as post,
+            self.assertRaisesRegex(CommandError, "free AI quota"),
+        ):
+            call_command("run_ai_timer", enable=True, once=True)
+        post.assert_called_once()
+        second.refresh_from_db()
+        self.assertEqual(second.status, "ready_ai")
+        self.assertEqual(AIRun.objects.get(task=second).status, "failed")
+        self.assertEqual(build.call_count, 2)
+
     @patch("core.execution.run_ai_build")
     def test_quota_failure_restores_task_and_records_run(self, build):
         from .ai_service import AIQuotaExceeded
@@ -708,11 +776,12 @@ class WorkspaceSecurityTests(TestCase):
         self.assertEqual(AIRun.objects.get(task=self.task_a).status, "failed")
 
     def test_run_log_access_is_scoped_to_workspace_and_project(self):
+        from .ai_service import MODEL_NAME
         from .models import AIRun
 
         run = AIRun.objects.create(
             workspace=self.workspace_b, problem=self.problem_b,
-            task=self.task_b, model="openrouter/free", run_type="build",
+            task=self.task_b, model=MODEL_NAME, run_type="build",
         )
         history = reverse("run_history", args=[self.problem_b.pk])
         detail = reverse("run_detail", args=[self.problem_b.pk, run.pk])
@@ -720,6 +789,50 @@ class WorkspaceSecurityTests(TestCase):
         self.assertEqual(self.browser.get(detail).status_code, 404)
         self.assertEqual(self.browser_b.get(detail).status_code, 200)
         self.assertContains(self.browser_b.get(history), f"Run {run.pk}")
+        self.assertEqual(self.browser.get(reverse("run_detail", args=[self.problem_a.pk, run.pk])).status_code, 404)
+
+    def test_cross_workspace_writes_and_deletes_are_blocked(self):
+        from .models import BugReport, RequirementDocument
+        from .skill_service import get_project_skill
+
+        document = RequirementDocument.objects.create(workspace=self.workspace_b, problem=self.problem_b)
+        self.plan_b.status = "draft"
+        self.plan_b.save(update_fields=["status"])
+        bug = BugReport.objects.create(workspace=self.workspace_b, task=self.task_b, title="Private bug")
+        skill = get_project_skill(self.workspace_b, self.problem_b)
+        original_content = skill.content
+        project = [self.problem_b.pk]
+        bug_args = [self.problem_b.pk, bug.pk]
+        for route in ("requirements", "technical_plan"):
+            url = reverse(route, args=project)
+            with self.subTest(route=route):
+                self.assertRedirects(self.browser.post(url, {"action": "approve"}), reverse("problems"))
+                self.assertRedirects(self.browser.delete(url), reverse("problems"))
+        for route, args in (
+            ("bug_reports", project),
+            ("bug_detail", bug_args),
+            ("project_skill", project),
+            ("download_project_skill", project),
+            ("run_history", project),
+        ):
+            url = reverse(route, args=args)
+            with self.subTest(route=route):
+                self.assertEqual(self.browser.get(url).status_code, 404)
+                self.assertEqual(self.browser.delete(url).status_code, 404)
+        skill_url = reverse("project_skill", args=project)
+        self.assertEqual(self.browser.post(skill_url, {
+            "content": "Unauthorized edit", "version": skill.updated_at.isoformat(),
+        }).status_code, 404)
+        self.assertEqual(self.browser.post(reverse("update_bug_status", args=bug_args), {
+            "action": "ready_ai",
+        }).status_code, 404)
+        for record in (document, self.plan_b, bug, skill):
+            record.refresh_from_db()
+        self.assertEqual(document.status, "draft")
+        self.assertEqual(self.plan_b.status, "draft")
+        self.assertEqual(bug.status, "reported")
+        self.assertEqual(skill.content, original_content)
+        self.assertContains(self.browser_b.get(reverse("download_project_skill", args=project)), original_content)
 
     def test_approved_bug_lesson_is_available_to_project_once(self):
         from .models import BugReport
@@ -793,7 +906,17 @@ class WorkspaceSecurityTests(TestCase):
         run = AIRun.objects.get(bug=bug)
         self.assertTrue(run.used_lessons)
         self.assertEqual(run.changed_files, ["app.py"])
+        detail = self.browser.get(reverse("bug_detail", args=[self.problem_a.pk, bug.pk]))
+        for evidence in (
+            "The matching rule was incomplete.", "app.py", bug.ai_branch,
+            bug.pull_request_url, "Test matching rules.", "Approve Fix", "Send Back",
+        ):
+            self.assertContains(detail, evidence)
         self.assertEqual(self.browser_b.post(review_url, {"action": "approve"}).status_code, 404)
+        status_url = reverse("update_bug_status", args=[self.problem_a.pk, bug.pk])
+        self.browser.post(status_url, {"action": "resolved"})
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "needs_human_check")
         self.browser.post(review_url, {"action": "send_back", "review_comment": "Handle empty input."})
         bug.refresh_from_db()
         self.assertEqual(bug.status, "sent_back")
@@ -802,6 +925,13 @@ class WorkspaceSecurityTests(TestCase):
         bug.refresh_from_db()
         self.assertEqual(bug.status, "resolved")
         self.assertIn("Test matching rules.", get_project_lessons(self.workspace_a, self.problem_a))
+
+        self.task_a.status = "ready_ai"
+        self.task_a.save(update_fields=["status"])
+        with patch("core.execution.run_ai_build", side_effect=build.side_effect) as task_build:
+            self.browser.post(reverse("run_ai_task", args=[self.problem_a.pk, self.task_a.pk]))
+        self.assertIn("Test matching rules.", str(task_build.call_args.kwargs["messages"]))
+        self.assertTrue(AIRun.objects.get(task=self.task_a).used_lessons)
 
 
 def successful_build(branch, base):
@@ -877,6 +1007,15 @@ class AIProviderTests(SimpleTestCase):
             with self.subTest(branch=branch), self.assertRaises(ValueError):
                 validate_ai_branch(branch)
 
+    @patch("core.ai_tools.commit_and_push")
+    def test_native_dispatch_blocks_writes_outside_assigned_branch(self, commit):
+        from .ai_tools import execute_tool
+
+        for branch in ("main", "ai/another-task"):
+            with self.subTest(branch=branch), self.assertRaises(ValueError):
+                execute_tool("commit_and_push", {"branch_name": branch}, required_branch="ai/task-example")
+        commit.assert_not_called()
+
 
     @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
@@ -926,3 +1065,27 @@ class AIProviderTests(SimpleTestCase):
         with self.assertRaisesRegex(RuntimeError, "Maximum OpenRouter requests"):
             run_ai_build([], max_requests=1, required_branch="ai/task-example")
         post.assert_called_once()
+
+    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool", return_value={"files": ["README.md"]})
+    def test_repeated_reads_reuse_native_result(self, execute, post):
+        from .ai_service import run_ai_build
+
+        post.return_value.json.side_effect = [
+            {"choices": [{"message": {"role": "assistant", "tool_calls": [
+                {"id": call_id, "function": {"name": "list_files", "arguments": arguments}},
+            ]}}]}
+            for call_id, arguments in (
+                ("first", "{}"),
+                ("repeat", '{"branch":"main","directory":""}'),
+            )
+        ] + [{"choices": [{"message": {"role": "assistant", "content": "README.md"}}]}]
+        result = run_ai_build([], required_branch="ai/task-example")
+
+        execute.assert_called_once()
+        self.assertEqual(result["final_answer"], "README.md")
+        self.assertEqual(result["total_tool_calls"], 2)
+        last_messages = post.call_args.kwargs["json"]["messages"]
+        self.assertEqual(last_messages[-1]["tool_call_id"], "repeat")
+        self.assertIn("README.md", last_messages[-1]["content"])
