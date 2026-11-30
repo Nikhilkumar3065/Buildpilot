@@ -22,7 +22,7 @@ buildpilot-demo-output
 
 Live Application
 
-Vercel deployment pending
+https://buildpilot-umhf.vercel.app
 
 2. Problem Statement
 
