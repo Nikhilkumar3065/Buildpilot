@@ -118,7 +118,7 @@ external AI provider.
 
 ## 5. System Architecture
 
-
+```mermaid
 flowchart TD
     A[Consultant] --> B[BuildPilot Web Application]
     B --> C[Django Backend]
@@ -133,6 +133,7 @@ flowchart TD
     K --> L[Task Approval or Send Back]
     C --> M[Run Logs]
     C --> N[Project Skill]
+```
 
 The Django backend manages application logic, authentication,
 database operations, workspace permissions, AI communication,
@@ -144,7 +145,7 @@ while deterministic Python functions perform controlled operations.
 
 ## 6. Complete Application Workflow
 
-
+```mermaid
 flowchart TD
     A[Create Client] --> B[Describe Client Problem]
     B --> C[AI Brainstorming]
@@ -167,6 +168,7 @@ flowchart TD
     R --> S[Human Bug Review]
     S --> T[Project Skill Update]
     T --> K
+```
 
 ---
 
@@ -596,7 +598,7 @@ and bug resolution.
 
 BuildPilot uses native function calling through OpenRouter.
 
-
+```mermaid
 sequenceDiagram
     participant H as Consultant
     participant B as BuildPilot
@@ -615,7 +617,7 @@ sequenceDiagram
     A-->>B: Implementation Summary
     B-->>H: Pull Request and Run Log
     H->>B: Approve or Send Back
-
+```
 
 The AI execution loop:
 
@@ -663,7 +665,7 @@ and migrations.
 
 ### Database Relationships
 
-
+```mermaid
 erDiagram
     USER ||--o{ WORKSPACE_MEMBER : belongs_to
     WORKSPACE ||--o{ WORKSPACE_MEMBER : contains
@@ -679,13 +681,13 @@ erDiagram
     PROBLEM ||--o| PROJECT_SKILL : maintains
     WORKSPACE ||--o{ AI_RUN : records
     AI_RUN ||--o{ AI_RUN_STEP : contains
-
+```
 
 Workspace-associated application records maintain workspace
 references for access control and data isolation.
 
 ---
-
+```text
 ## 11. Project Structure
 
 
@@ -741,7 +743,7 @@ Buildpilot/
 ├── manage.py
 ├── requirements.txt
 └── README.md
-
+```
 
 The `.env` file is maintained locally and excluded from GitHub.
 
