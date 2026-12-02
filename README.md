@@ -6,13 +6,13 @@ BuildPilot is an AI-powered software development platform where consultants and 
 
 The platform combines AI-assisted development with human supervision, workspace isolation, automated GitHub operations, bug fixing, project-specific learning, and execution transparency.
 
-![Python](https://img.shields.io/badge/Python-3.11-blue)
-![Django](https://img.shields.io/badge/Django-Framework-darkgreen)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-Database-blue)
-![Gemini](https://img.shields.io/badge/AI-Gemini%203.5%20Flash%20Lite-orange)
-![Supabase](https://img.shields.io/badge/Database-Supabase-green)
-![Vercel](https://img.shields.io/badge/Deployment-Vercel-black)
-![Tests](https://img.shields.io/badge/Tests-89%20Passed-brightgreen)
+![Python]
+![Django]
+![PostgreSQL]
+![Gemini]
+![Supabase]
+![Vercel]
+![Tests]
 
 ---
 
