@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Pull Request Changes | BuildPilot</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 0; background: #f4f6fa; color: #23364d; font: 1rem/1.55 Arial, sans-serif; }
+        header { background: #fff; border-bottom: 1px solid #dce4ee; }
+        nav, main { width: 94%; max-width: 1088px; margin: auto; }
+        nav { padding: 1rem 0; }
+        main { padding: 1.5rem 0 2rem; }
+        h1, h2 { color: #112744; }
+        h1, h2, p { overflow-wrap: anywhere; }
+        a { color: #2256bd; }
+        a:focus-visible, summary:focus-visible { outline: 3px solid #3974e3; outline-offset: 3px; }
+        .card { margin: 1rem 0; padding: clamp(.75rem, 3vw, 1.25rem); background: #fff; border: 1px solid #dce4ee; border-radius: 12px; }
+        .notice { color: #68471e; }
+        summary { cursor: pointer; overflow-wrap: anywhere; }
+        .counts { display: inline-block; margin-left: .4rem; }
+        .diff { overflow-x: auto; background: #f4f6fa; padding: .6rem 0; font: .875rem/1.5 ui-monospace, Consolas, monospace; }
+        .diff code { display: block; min-width: 100%; width: max-content; }
+        .diff span { display: block; min-height: 1.5em; padding: 0 .65rem; }
+        .added { color: #16532b; background: #e3f6e8; }
+        .removed { color: #8b2330; background: #fce8e9; }
+        .bp-project-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: .45rem;
+            margin: 0 0 1rem;
+            min-width: 0;
+        }
+        .bp-project-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            max-width: 100%;
+            padding: .45rem .7rem;
+            border: 1px solid #c4d4eb;
+            border-radius: 7px;
+            background: #fff;
+            color: #194597;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+        }
+        a.bp-project-link:hover, .bp-project-link[aria-current="page"] { background: #e8f0ff; }
+        .bp-project-link:focus-visible { outline: 3px solid #3974e3; outline-offset: 2px; }
+        .bp-project-unavailable { color: #52647a; background: #f4f6fa; }
+        .bp-project-primary, a.bp-project-primary:hover { color: #fff; background: #2256bd; border-color: #2256bd; }
+    </style>
+</head>
+<body>
+    <header><nav aria-label="Review navigation"><a href="{{ back_url }}">Back to review</a></nav></header>
+    <main>
+            <nav class="bp-project-nav" aria-label="Project navigation">
+                <a class="bp-project-link" href="{% url 'brainstorm' problem.pk %}"{% if request.resolver_match.url_name == "brainstorm" %} aria-current="page"{% endif %}>Brainstorm</a>
+                <a class="bp-project-link" href="{% url 'requirements' problem.pk %}"{% if request.resolver_match.url_name == "requirements" %} aria-current="page"{% endif %}>Requirements</a>
+                {% if problem.plan_available %}
+                    <a class="bp-project-link" href="{% url 'technical_plan' problem.pk %}"{% if request.resolver_match.url_name == "technical_plan" %} aria-current="page"{% endif %}>Technical Plan</a>
+                {% else %}
+                    <span class="bp-project-link bp-project-unavailable">Technical Plan · Pending approval</span>
+                {% endif %}
+                {% if problem.board_available %}
+                    <a class="bp-project-link" href="{% url 'task_board' problem.pk %}"{% if request.resolver_match.url_name == "task_board" %} aria-current="page"{% endif %}>Task Board</a>
+                {% else %}
+                    <span class="bp-project-link bp-project-unavailable">Task Board · Pending approval</span>
+                {% endif %}
+                <a class="bp-project-link" href="{% url 'bug_reports' problem.pk %}"{% if request.resolver_match.url_name == "bug_reports" %} aria-current="page"{% endif %}>Bug Reports</a>
+                <a class="bp-project-link" href="{% url 'project_skill' problem.pk %}"{% if request.resolver_match.url_name == "project_skill" %} aria-current="page"{% endif %}>Project Skill</a>
+                <a class="bp-project-link" href="{% url 'run_history' problem.pk %}"{% if request.resolver_match.url_name == "run_history" %} aria-current="page"{% endif %}>Run Logs</a>
+                <a class="bp-project-link" href="{% url 'project_report' problem.pk %}"{% if request.resolver_match.url_name == "project_report" %} aria-current="page"{% endif %}>Project Report</a>
+                <a class="bp-project-link" href="{% url 'problems' %}">Back to Client Problems</a>
+                <a class="bp-project-link" href="{% url 'ai_settings' %}">AI Settings</a>
+            </nav>
+        <p>{{ problem.client.name }} &middot; {{ problem.description }}</p>
+        <h1>Changes for {{ item.title }}</h1>
+        {% if error %}
+            <p class="card notice" role="alert">{{ error }} The review controls are available on the previous page.</p>
+        {% else %}
+            <section class="card" aria-label="Pull request summary">
+                <h2>Pull request #{{ changes.number }}</h2>
+                <p>AI branch <code>{{ changes.branch }}</code> &middot; Base <code>{{ changes.base }}</code></p>
+                <p>{{ changes.file_count }} changed file{{ changes.file_count|pluralize }} &middot; {{ changes.additions }} added line{{ changes.additions|pluralize }} &middot; {{ changes.deletions }} deleted line{{ changes.deletions|pluralize }}</p>
+                <p><a href="{{ changes.url }}" target="_blank" rel="noopener noreferrer">Open pull request on GitHub</a></p>
+                {% if changes.truncated %}
+                    <p class="notice">File list truncated. Showing {{ changes.files|length }} files. Line totals cover the files shown.</p>
+                {% endif %}
+            </section>
+            {% for file in changes.files %}
+                <details class="card">
+                    <summary><strong>{{ file.filename }}</strong> <span class="counts">{{ file.status|default:"Changed" }} &middot; +{{ file.additions }} / -{{ file.deletions }}</span></summary>
+                    {% if file.previous_filename %}<p>Previous path <code>{{ file.previous_filename }}</code></p>{% endif %}
+                    {% if file.patch_truncated %}<p class="notice">Patch preview truncated. Open the pull request for the full diff.</p>{% endif %}
+                    {% if file.patch %}
+                        <pre class="diff" tabindex="0"><code>{% for line in file.patch.splitlines %}<span{% if line|slice:":1" == "+" %} class="added"{% elif line|slice:":1" == "-" %} class="removed"{% endif %}>{{ line }}</span>{% endfor %}</code></pre>
+                    {% elif not file.patch_truncated %}
+                        <p>GitHub did not provide a text diff for this file. This can happen with binary files, large changes, or files with no text changes.</p>
+                    {% endif %}
+                </details>
+            {% empty %}
+                <p class="card">GitHub returned no changed files for this pull request.</p>
+            {% endfor %}
+        {% endif %}
+    </main>
+</body>
+</html>

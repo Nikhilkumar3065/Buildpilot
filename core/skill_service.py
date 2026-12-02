@@ -1,7 +1,9 @@
+import re
+
 from django.db import transaction
 from django.utils import timezone
 
-from .models import ProjectSkill
+from .models import BugReport, ProjectSkill
 
 
 DEFAULT_SKILL_CONTENT = """# Project Skill File
@@ -11,6 +13,37 @@ development runs and bug fixes.
 
 ## Approved Lessons
 """
+
+LESSON_MARKER = re.compile(r"^<!-- bug-lesson-([1-9][0-9]{0,18}) -->[ \t]*$", re.MULTILINE)
+LESSON_HEADING = re.compile(r"^\*\*Lesson Learned:\*\*[ \t]*$", re.MULTILINE)
+LESSON_END = re.compile(r"^---[ \t]*$", re.MULTILINE)
+
+
+def lesson_blocks(content):
+    """Find the current text of each marked bug lesson in the skill document."""
+    content = content.replace("\r\n", "\n")
+    markers = list(LESSON_MARKER.finditer(content))
+    lessons = {}
+    for index, marker in enumerate(markers):
+        bug_id = int(marker[1])
+        if bug_id > 2**63 - 1:
+            continue
+        end = markers[index + 1].start() if index + 1 < len(markers) else len(content)
+        block = LESSON_END.split(content[marker.end():end], maxsplit=1)[0]
+        heading = LESSON_HEADING.search(block)
+        if heading:
+            text = block[heading.end():].strip()
+            if text:
+                lessons.setdefault(bug_id, text)
+    return lessons
+
+
+def approved_project_lessons(workspace_id, problem_id):
+    return BugReport.objects.filter(
+        workspace_id=workspace_id, task__workspace_id=workspace_id,
+        task__technical_plan__workspace_id=workspace_id, task__technical_plan__problem_id=problem_id,
+        task__technical_plan__problem__workspace_id=workspace_id, status="resolved",
+    )
 
 
 def get_project_skill(workspace, problem):

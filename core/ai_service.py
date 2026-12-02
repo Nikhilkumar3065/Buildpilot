@@ -4,21 +4,25 @@ import json
 import requests
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
-from time import monotonic
+from time import monotonic, sleep
 
-from .run_log import changed_paths, record_step
+from .run_log import (
+    TOKEN_FIELDS, RunLimitReached, RunValidationError, changed_paths, check_run_limits,
+    check_tool_budget, record_artifacts, record_lesson_delivery, record_provider_usage, record_step, redact_metadata,
+    remaining_requests, time_remaining,
+)
 
 from dotenv import load_dotenv
 
 from core.ai_tools import TOOLS, execute_tool
-from core.github_service import validate_ai_branch
+from core.github_service import pull_request_number, validate_ai_branch
 
 load_dotenv()
 
-OPENROUTER_API_KEY = os.getenv("OPENROUTER_API_KEY")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
-API_URL = "https://openrouter.ai/api/v1/chat/completions"
-MODEL_NAME = "nvidia/nemotron-3.5-super-vl:free"
+API_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 MAX_AI_REQUESTS = 12
@@ -35,17 +39,8 @@ class AIQuotaExceeded(AIProviderError):
 
 
 def quota_message(response):
-    message = "The OpenRouter free AI quota is exhausted or temporarily rate limited."
+    message = "The Gemini API quota is exhausted or temporarily rate limited."
     headers = {name.lower(): value for name, value in (getattr(response, "headers", None) or {}).items()}
-    try:
-        metadata = response.json().get("error", {}).get("metadata", {})
-        headers.update({
-            name.lower(): value for name, value in metadata.get("headers", {}).items()
-            if name.lower() not in headers
-        })
-    except (AttributeError, TypeError, ValueError):
-        pass
-
     for name in ("x-ratelimit-reset", "retry-after"):
         value = headers.get(name)
         if isinstance(value, bool) or not isinstance(value, (str, int, float)):
@@ -75,123 +70,194 @@ def quota_message(response):
     return f"{message} Try again later."
 
 
-def openrouter_headers():
-    if not OPENROUTER_API_KEY:
-        raise AIProviderError("The OpenRouter API key is missing. Ask your administrator to configure it.")
+def gemini_headers():
+    if not GEMINI_API_KEY:
+        raise AIProviderError("The Gemini API key is missing. Ask your administrator to configure it.")
     return {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Authorization": f"Bearer {GEMINI_API_KEY}",
         "Content-Type": "application/json",
     }
 
 
-def request_completion(headers, payload):
-    payload = {
-        **payload,
-        "model": MODEL_NAME,
-        "max_tokens": 8192,
-        "provider": {
-            "require_parameters": True,
-            "max_price": {
-                "prompt": 0,
-                "completion": 0
-            }
-        },
-    }
+def response_message(data, outputs):
+    if not isinstance(data, dict) or data.get("error"):
+        raise ValueError
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        raise ValueError
 
-    started = monotonic()
+    choice = choices[0]
+    finish_reason = choice.get("finish_reason")
+    if finish_reason in ("stop", "length", "tool_calls", "content_filter"):
+        outputs["finish_reason"] = finish_reason
 
-    try:
-        try:
-            response = requests.post(
-                API_URL,
-                headers=headers,
-                json=payload,
-                timeout=120
-            )
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ValueError
 
-        except requests.Timeout:
-            raise AIProviderError(
-                "OpenRouter took too long to respond. Please try again."
-            ) from None
+    calls = message.get("tool_calls")
+    if calls is None:
+        calls = []
+    if not isinstance(calls, list):
+        raise ValueError
+    outputs["requested_tools"] = len(calls)
 
-        except requests.RequestException:
-            raise AIProviderError(
-                "BuildPilot could not reach OpenRouter. Please try again."
-            ) from None
-
-        if response.status_code == 429:
-            raise AIQuotaExceeded(quota_message(response))
-
-        if response.status_code in (401, 403):
-            raise AIProviderError(
-                "OpenRouter rejected the API credentials or access. "
-                "Ask your administrator to check the API key."
-            )
-
-        if not response.ok:
-            raise AIProviderError(
-                "OpenRouter could not complete this request. Please try again."
-            )
-
-        try:
-            data = response.json()
-            if not isinstance(data, dict):
+    if calls:
+        call_ids = set()
+        for call in calls:
+            if not isinstance(call, dict):
                 raise ValueError
-            if data.get("error"):
-                raise AIProviderError(
-                    "OpenRouter could not complete this request. Please try again."
-                )
-
-            choices = data.get("choices")
-
-            if not isinstance(choices, list) or not choices:
+            call_id = call.get("id")
+            function = call.get("function")
+            if (
+                not isinstance(call_id, str) or not call_id.strip() or call_id in call_ids
+                or not isinstance(function, dict)
+                or not isinstance(function.get("name"), str) or not function["name"].strip()
+            ):
                 raise ValueError
-
-            choice = choices[0]
-
-            if not isinstance(choice, dict):
-                raise TypeError
-
-            message = choice.get("message")
-
-            if not isinstance(message, dict):
-                raise TypeError
-
-            calls = message.get("tool_calls") or []
-
-            if not isinstance(calls, list):
-                raise TypeError
-
-            content = message.get("content")
-
-            if not calls and (not isinstance(content, str) or not content.strip()):
-                raise AIProviderError("OpenRouter returned an empty response. Please try again.")
-
-        except (TypeError, ValueError):
-            raise AIProviderError(
-                "OpenRouter returned an unusable response. Please try again."
-            ) from None
-
-    except AIProviderError as error:
-        record_step(
-            "ai",
-            "OpenRouter completion",
-            started,
-            error=type(error).__name__
-        )
-
-        raise
-
-    record_step(
-        "ai",
-        "OpenRouter completion",
-        started,
-        outputs={
-            "requested_tools": len(calls)
-        }
-    )
+            call_ids.add(call_id)
+    else:
+        content = message.get("content")
+        if not isinstance(content, str) or not content.strip():
+            raise AIProviderError("Gemini returned an empty response. Please try again.")
 
     return message
+
+
+def transient_quota(data):
+    error = data.get("error") if isinstance(data, dict) else None
+    if not error:
+        return True
+    # Gemini can identify daily quota in either the status details or message.
+    details = json.dumps(error).lower()
+    return not any(marker in details for marker in (
+        "perday", "per_day", "per-day", "per day", "requests/day", "daily quota", "daily limit", "daily request",
+    ))
+
+
+def retry_delay(response, attempt):
+    backoff = 2 ** attempt
+    headers = getattr(response, "headers", {}) or {}
+    header = next((value for name, value in headers.items() if name.lower() == "retry-after"), None)
+    if header is not None:
+        try:
+            seconds = int(header)
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(header)
+                if retry_at.tzinfo is None:
+                    retry_at = retry_at.replace(tzinfo=timezone.utc)
+                seconds = (retry_at - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError, OverflowError):
+                seconds = 0
+        backoff = max(backoff, seconds)
+    if backoff <= 8 and time_remaining() > backoff + 2:
+        return backoff
+    return 0
+
+
+def provider_error(response):
+    status = response.status_code
+    if status == 429:
+        return AIQuotaExceeded(quota_message(response))
+    if status in (401, 403):
+        return AIProviderError(
+            f"Gemini rejected credentials or access (HTTP {status}). Ask your administrator to check the API key."
+        )
+    if status == 400:
+        return AIProviderError("Gemini rejected the request (HTTP 400).")
+    if status == 404:
+        return AIProviderError("Gemini could not find the configured endpoint or model (HTTP 404).")
+    return AIProviderError(f"Gemini could not complete this request (HTTP {status}). Please try again.")
+
+
+def request_completion(payload):
+    started = monotonic()
+    try:
+        headers = gemini_headers()
+    except AIProviderError as error:
+        record_step("ai", "Gemini configuration", started, error=str(error))
+        raise
+    for attempt in range(1, 4):
+        if remaining_requests(MAX_AI_REQUESTS) <= 0:
+            raise RunLimitReached("Maximum Gemini requests reached for this run.")
+        max_tokens = check_run_limits()
+        started = monotonic()
+        outputs = {"attempt": attempt, "retry_delay_seconds": 0}
+        response = None
+        tokens = {}
+        response_ok = False
+        retriable = False
+        failure = None
+
+        try:
+            response = requests.post(
+                API_URL, headers=headers,
+                json={**payload, "model": MODEL_NAME, "max_tokens": max_tokens},
+                timeout=min(45, max(1, time_remaining() / 2)),
+                allow_redirects=False,
+            )
+        except requests.Timeout:
+            retriable = True
+            failure = AIProviderError("Gemini took too long to respond. Please try again.")
+        except requests.ConnectionError as error:
+            retriable = not isinstance(error, requests.exceptions.SSLError)
+            failure = AIProviderError("BuildPilot could not reach Gemini. Please try again.")
+        except requests.RequestException:
+            failure = AIProviderError("BuildPilot could not reach Gemini. Please try again.")
+        else:
+            status = response.status_code
+            if type(status) is int:
+                outputs["http_status"] = status
+            response_ok = bool(response.ok) and not (type(status) is int and status >= 300)
+            try:
+                data = response.json()
+            except ValueError:
+                data = None
+            usage = data.get("usage") if isinstance(data, dict) else None
+            if isinstance(usage, dict):
+                tokens = {
+                    key: usage[key] for key in TOKEN_FIELDS
+                    if type(usage.get(key)) is int and usage[key] >= 0
+                }
+                if tokens:
+                    outputs["usage"] = tokens
+
+            if not response_ok:
+                failure = provider_error(response)
+                retriable = status in (500, 502, 503, 504) or (status == 429 and transient_quota(data))
+            else:
+                try:
+                    message = response_message(data, outputs)
+                except (TypeError, ValueError):
+                    failure = AIProviderError("Gemini returned an unusable response. Please try again.")
+                except AIProviderError as error:
+                    failure = error
+
+        record_provider_usage(tokens, response_ok=response_ok)
+        limit = None
+        try:
+            check_run_limits()
+        except RunLimitReached as error:
+            limit = error
+        if retriable and attempt < 3 and not limit and remaining_requests(MAX_AI_REQUESTS) <= 0:
+            limit = RunLimitReached("Maximum Gemini requests reached for this run.")
+        delay = retry_delay(response, attempt) if retriable and attempt < 3 and not limit else 0
+        outputs["retry_delay_seconds"] = delay
+        if failure is None:
+            delivered = record_lesson_delivery(payload["messages"])
+            if delivered is not None:
+                outputs["skill_context_delivered"] = True
+                outputs["tracked_lessons_delivered"] = delivered
+        record_step("ai", "Gemini completion", started, outputs=outputs, error=str(failure or ""))
+        if limit:
+            raise limit
+        if failure is None:
+            return message
+        if not delay:
+            raise failure
+        sleep(delay)
+
 
 # ==========================================
 # GENERAL AI RESPONSE
@@ -199,7 +265,6 @@ def request_completion(headers, payload):
 
 def get_ai_response(messages, *, json_output=False):
 
-    headers = openrouter_headers()
     payload = {
         "messages": messages,
         "temperature": 0.7,
@@ -207,9 +272,9 @@ def get_ai_response(messages, *, json_output=False):
     if json_output:
         payload["response_format"] = {"type": "json_object"}
 
-    content = request_completion(headers, payload).get("content")
+    content = request_completion(payload).get("content")
     if not isinstance(content, str) or not content.strip():
-        raise AIProviderError("OpenRouter returned an empty response. Please try again.")
+        raise AIProviderError("Gemini returned an empty response. Please try again.")
     return content
 
 
@@ -235,7 +300,6 @@ def run_ai_build(
         Authorized source branch and pull request target.
     """
 
-    headers = openrouter_headers()
     if required_branch is None:
         raise ValueError(
             "An assigned AI branch is required."
@@ -283,13 +347,13 @@ def run_ai_build(
     max_tool_calls = min(max_tool_calls, MAX_TOOL_CALLS)
     for _ in range(min(max_requests, MAX_AI_REQUESTS)):
         payload = {
-            "messages": conversation,
+            "messages": list(conversation),
             "tools": active_tools,
             "tool_choice": "auto",
             "temperature": 0.2,
         }
 
-        message = request_completion(headers, payload)
+        message = request_completion(payload)
         tool_calls = message.get("tool_calls") or []
 
         # ==========================================
@@ -318,16 +382,11 @@ def run_ai_build(
         # TOOL CALL LIMIT
         # ==========================================
 
-        if (
-            total_tool_calls + len(tool_calls)
-            > max_tool_calls
-        ):
+        if remaining_requests(MAX_AI_REQUESTS) <= 0:
+            raise RunLimitReached("Maximum Gemini requests reached before tool execution could be confirmed.")
+        check_tool_budget(total_tool_calls, len(tool_calls), max_tool_calls)
 
-            raise RuntimeError(
-                "AI reached the maximum tool-call limit. "
-                "Execution was not confirmed."
-            )
-
+        # Gemini needs the original assistant turn, including any thought signatures.
         conversation.append(message)
 
         # ==========================================
@@ -335,18 +394,19 @@ def run_ai_build(
         # ==========================================
 
         for tool_call in tool_calls:
+            check_run_limits()
+            check_tool_budget(total_tool_calls, 1, max_tool_calls)
             started = monotonic()
             arguments = {}
             read_key = None
             reused_read = False
+            tool_failure = ""
 
             total_tool_calls += 1
 
             tool_name = tool_call["function"]["name"]
 
-            arguments_text = (
-                tool_call["function"]["arguments"]
-            )
+            arguments_text = tool_call["function"].get("arguments")
 
             try:
 
@@ -359,13 +419,12 @@ def run_ai_build(
                         f"for this run."
                     )
 
-                arguments = json.loads(arguments_text)
-
+                try:
+                    arguments = json.loads(arguments_text)
+                except (TypeError, ValueError):
+                    raise ValueError("Tool arguments must be a valid JSON object.") from None
                 if not isinstance(arguments, dict):
-
-                    raise ValueError(
-                        "Tool arguments must be a dictionary."
-                    )
+                    raise ValueError("Tool arguments must be a valid JSON object.")
 
                 # Prevent AI from overriding the base branch.
 
@@ -472,9 +531,10 @@ def run_ai_build(
                     tool_content = str(tool_result)
 
             except Exception as error:
+                tool_failure = f"Tool execution failed ({type(error).__name__})"
 
                 error_result = {
-                    "error": str(error)
+                    "error": redact_metadata(str(error))
                 }
 
                 # Store failed execution results.
@@ -498,16 +558,30 @@ def run_ai_build(
             if reused_read:
                 outputs["reused_read"] = True
             if outcome["success"] and tool_name == "commit_and_push":
-                outputs["files_changed"] = len(changed_paths([outcome]))
+                paths = changed_paths([outcome])
+                outputs["files_changed"] = len(paths)
+                record_artifacts(paths)
             if outcome["success"] and tool_name == "open_pull_request":
                 number = outcome["result"].get("number")
                 if type(number) is int:
                     outputs["pull_request_number"] = number
+                pr = outcome["result"]
+                url = pr.get("html_url", "")
+                if (
+                    (pr.get("head") or {}).get("ref") == required_branch
+                    and (pr.get("base") or {}).get("ref") == base_branch
+                ):
+                    try:
+                        pull_request_number(url)
+                    except ValueError:
+                        pass
+                    else:
+                        record_artifacts([], url)
             record_step(
                 "native", tool_name if tool_name in allowed_tool_names else "Unknown tool",
                 started, inputs=metadata if outcome["success"] else {},
                 outputs=outputs,
-                error="" if outcome["success"] else "Tool execution failed",
+                error=tool_failure,
             )
 
             # Return tool execution results to the AI.
@@ -519,7 +593,7 @@ def run_ai_build(
             })
 
 
-    raise RuntimeError("Maximum OpenRouter requests reached for this run.")
+    raise RunLimitReached("Maximum Gemini requests reached for this run.")
 
 
 # ==========================================
@@ -827,7 +901,7 @@ def run_ai_bug_fix(
 
     if missing_tools:
 
-        raise RuntimeError(
+        raise RunValidationError(
             "AI bug fix was not completed. "
             "Missing successful operations: "
             + ", ".join(sorted(missing_tools))
@@ -878,7 +952,7 @@ def run_ai_bug_fix(
 
     if not pull_request_url:
 
-        raise RuntimeError(
+        raise RunValidationError(
             "AI did not return a valid pull request "
             "for the assigned branches."
         )
@@ -891,7 +965,7 @@ def run_ai_bug_fix(
 
     if not changed_files:
 
-        raise RuntimeError(
+        raise RunValidationError(
             "No changed files could be confirmed."
         )
 
@@ -983,6 +1057,8 @@ def run_ai_bug_fix(
                 "Human review is required."
             )
 
+    except RunLimitReached:
+        raise
     except AIProviderError as error:
         summary_warning = f"The fix is saved for review. The AI summary could not be generated. {error}"
 

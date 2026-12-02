@@ -1,0 +1,233 @@
+from decimal import Decimal
+from unittest.mock import call, patch
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from .ai_service import AIProviderError, MODEL_NAME, get_ai_response, run_ai_bug_fix, run_ai_build
+from .models import AIRun, BugReport, Client, Problem, Task, TechnicalPlan, Workspace, WorkspaceAISettings, WorkspaceMember
+from .run_log import RunLimitReached, observe_run
+from .test_ai_errors import daily_quota_response, provider_response
+
+
+def completion(message, *, input_tokens=12, output_tokens=5, total_tokens=20):
+    return provider_response(200, {
+        "choices": [{"message": {"role": "assistant", **message}}],
+        "usage": {
+            "prompt_tokens": input_tokens, "completion_tokens": output_tokens, "total_tokens": total_tokens,
+        },
+    })
+
+
+def tool_call(name, arguments):
+    return {"id": name, "type": "function", "function": {"name": name, "arguments": arguments}}
+
+
+@override_settings(GEMINI_INPUT_USD_PER_MILLION="2", GEMINI_OUTPUT_USD_PER_MILLION="4")
+@patch("core.ai_service.GEMINI_API_KEY", "test-key")
+class RunLimitsTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.workspace = Workspace.objects.create(name="Demo workspace")
+        cls.other_workspace = Workspace.objects.create(name="Other workspace")
+        cls.user = get_user_model().objects.create_user(username="run-limits-member")
+        WorkspaceMember.objects.create(user=cls.user, workspace=cls.workspace)
+        client = Client.objects.create(name="Demo client", workspace=cls.workspace)
+        cls.problem = Problem.objects.create(workspace=cls.workspace, client=client, description="Demo problem")
+        cls.plan = TechnicalPlan.objects.create(workspace=cls.workspace, problem=cls.problem, status="approved")
+
+    def setUp(self):
+        self.client.force_login(self.user)
+
+    def test_settings_validation_and_workspace_isolation(self):
+        path = reverse("ai_settings")
+        other = WorkspaceAISettings.objects.create(workspace=self.other_workspace, max_total_tokens=9)
+        invalid = self.client.post(path, {
+            "workspace": other.workspace_id, "max_total_tokens": 0,
+            "max_tool_calls": 21, "max_estimated_cost": "-1",
+        })
+        self.assertEqual(set(invalid.context["form"].errors), {
+            "max_total_tokens", "max_tool_calls", "max_estimated_cost",
+        })
+        self.assertFalse(WorkspaceAISettings.objects.filter(workspace=self.workspace).exists())
+        payload = {
+            "workspace": other.workspace_id, "max_total_tokens": 100,
+            "max_tool_calls": 5, "max_estimated_cost": "0.02",
+        }
+        with override_settings(GEMINI_INPUT_USD_PER_MILLION=None):
+            self.assertContains(self.client.post(path, payload), "Configure both Gemini pricing rates")
+        self.assertRedirects(self.client.post(path, payload), path)
+        current = WorkspaceAISettings.objects.get(workspace=self.workspace)
+        self.assertEqual((current.max_total_tokens, current.max_tool_calls), (100, 5))
+        self.assertEqual(current.max_estimated_cost, Decimal("0.02"))
+        other.refresh_from_db()
+        self.assertEqual(other.max_total_tokens, 9)
+        self.client.force_login(get_user_model().objects.create_user(username="no-workspace"))
+        self.assertEqual(self.client.post(path, payload).status_code, 403)
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    def test_retry_preserves_usage_and_never_replays_a_github_write(self, execute, post, sleep):
+        branch = "ai/fixture"
+        edit = tool_call("commit_and_push", '{"branch_name":"ai/fixture","file_path":"app.py"}')
+        execution_response = completion({"tool_calls": [edit]})
+        post.side_effect = [
+            execution_response,
+            provider_response(429, headers={"Retry-After": "3"}, body={
+                "usage": {"prompt_tokens": 2, "completion_tokens": 1, "total_tokens": 3},
+            }),
+            completion({"content": "Finished"}, input_tokens=20, output_tokens=6, total_tokens=30),
+        ]
+        execute.return_value = {"content": {"path": "app.py"}}
+        with observe_run(self.problem, None, "build", branch, MODEL_NAME) as run:
+            self.assertEqual(run_ai_build([], required_branch=branch)["final_answer"], "Finished")
+
+        run.refresh_from_db()
+        self.assertEqual(run.usage["requests"], 3)
+        self.assertEqual(run.usage["prompt_tokens"], 34)
+        self.assertEqual(run.usage["completion_tokens"], 12)
+        self.assertEqual(run.usage["total_tokens"], 53)
+        self.assertEqual(Decimal(run.usage["estimated_cost"]), Decimal("0.000144"))
+        self.assertEqual(run.tool_call_count, 1)
+        self.assertEqual(run.changed_files, ["app.py"])
+        execute.assert_called_once()
+        sleep.assert_called_once_with(3)
+        self.assertEqual(post.call_args_list[1].kwargs["json"], post.call_args_list[2].kwargs["json"])
+        steps = list(run.steps.filter(actor="ai"))
+        self.assertEqual([step.outputs["attempt"] for step in steps], [1, 1, 2])
+        self.assertEqual([step.outputs["http_status"] for step in steps], [200, 429, 200])
+        self.assertEqual([step.success for step in steps], [True, False, True])
+        detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        for label in ("Input tokens 34", "Total tokens 53", "Attempt 2", "Retrying in 3 s"):
+            self.assertContains(detail, label)
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    def test_only_two_retries_and_no_daily_quota_retry(self, post, sleep):
+        for response, attempts in (
+            (provider_response(503), 3), (daily_quota_response(), 1),
+            (provider_response(401), 1), (provider_response(404), 1),
+        ):
+            with self.subTest(status=response.status_code):
+                post.reset_mock()
+                sleep.reset_mock()
+                post.return_value = response
+                with self.assertRaises(AIProviderError), observe_run(self.problem, None, "brainstorm", "", MODEL_NAME) as run:
+                    get_ai_response([])
+                self.assertEqual(post.call_count, attempts)
+                self.assertEqual(sleep.call_args_list, [call(2), call(4)] if attempts == 3 else [])
+                self.assertEqual(run.usage["requests"], attempts)
+                self.assertEqual(list(run.steps.values_list("outputs__attempt", flat=True)), list(range(1, attempts + 1)))
+
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    def test_token_limit_stops_task_before_github_and_restores_status(self, execute, post):
+        WorkspaceAISettings.objects.create(workspace=self.workspace, max_total_tokens=15)
+        task = Task.objects.create(
+            workspace=self.workspace, technical_plan=self.plan, title="Demo task", status="ready_ai",
+        )
+        post.return_value = completion({"tool_calls": [tool_call("list_files", "{}")]})
+        self.client.post(reverse("run_ai_task", args=[self.problem.pk, task.pk]))
+        task.refresh_from_db()
+        self.assertEqual(task.status, "ready_ai")
+        run = AIRun.objects.get(task=task)
+        self.assertEqual(run.status, "failed")
+        self.assertEqual(run.limit_reason, "Total token limit reached.")
+        self.assertEqual(run.usage["total_tokens"], 20)
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 15)
+        execute.assert_not_called()
+
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    @patch("core.views.get_bug_base_branch", return_value="main")
+    def test_tool_limit_stops_bug_before_dispatch_and_restores_status(self, base, execute, post):
+        WorkspaceAISettings.objects.create(workspace=self.workspace, max_tool_calls=1)
+        task = Task.objects.create(
+            workspace=self.workspace, technical_plan=self.plan, title="Demo task",
+            ai_branch="ai/demo", pull_request_url="https://github.com/demo/output/pull/1",
+        )
+        bug = BugReport.objects.create(workspace=self.workspace, task=task, title="Demo bug", status="ready_ai")
+        post.return_value = completion({"tool_calls": [
+            tool_call("list_files", "{}"), tool_call("read_file", '{"file_path":"README.md"}'),
+        ]})
+        self.client.post(reverse("run_ai_bug", args=[self.problem.pk, bug.pk]))
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "ready_ai")
+        run = AIRun.objects.get(bug=bug)
+        self.assertEqual(run.status, "failed")
+        self.assertIn("maximum tool-call limit", run.limit_reason)
+        execute.assert_not_called()
+
+    @patch("core.ai_service.requests.post")
+    def test_cost_limit_stops_after_reported_usage(self, post):
+        WorkspaceAISettings.objects.create(workspace=self.workspace, max_estimated_cost=Decimal("0.000050"))
+        post.return_value = completion({"content": "Finished"})
+        with self.assertRaisesRegex(RunLimitReached, "Estimated cost limit reached"):
+            with observe_run(self.problem, None, "brainstorm", "", MODEL_NAME) as run:
+                get_ai_response([])
+        self.assertEqual(post.call_args.kwargs["json"]["max_tokens"], 12)
+        self.assertEqual(Decimal(run.usage["estimated_cost"]), Decimal("0.000056"))
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.execute_tool")
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    def test_bug_summary_usage_and_confirmed_artifacts_share_one_run(self, execute, post, sleep):
+        branch = "ai/bug-1-fixture"
+        pr_url = "https://github.com/demo/output/pull/2"
+        task = Task.objects.create(workspace=self.workspace, technical_plan=self.plan, title="Demo task")
+        bug = BugReport.objects.create(workspace=self.workspace, task=task, title="Demo bug")
+        write_args = '{"branch_name":"ai/bug-1-fixture"}'
+        post.side_effect = [
+            completion({"tool_calls": [
+                tool_call("list_files", "{}"), tool_call("read_file", '{"file_path":"app.py"}'),
+            ]}),
+            completion({"tool_calls": [
+                tool_call("create_branch", write_args), tool_call("commit_and_push", write_args),
+                tool_call("open_pull_request", write_args),
+            ]}),
+            completion({"content": "Confirmed fix proposal"}),
+            provider_response(502),
+            completion({"content": '{"diagnosis":"Fixture diagnosis","lesson":"Fixture lesson"}'}),
+        ]
+        execute.side_effect = [
+            {"files": ["app.py"]}, "Existing file", {},
+            {"content": {"path": "app.py"}},
+            {"html_url": pr_url, "head": {"ref": branch}, "base": {"ref": "main"}, "state": "open"},
+        ]
+        with observe_run(self.problem, bug, "bug", branch, MODEL_NAME) as run:
+            result = run_ai_bug_fix(bug, branch)
+        self.assertEqual(result["diagnosis"], "Fixture diagnosis")
+        self.assertEqual(result["lesson"], "Fixture lesson")
+        self.assertEqual(run.usage["requests"], 5)
+        self.assertEqual(run.usage["total_tokens"], 80)
+        self.assertEqual(run.pull_request_url, pr_url)
+        self.assertEqual(run.changed_files, ["app.py"])
+        self.assertEqual(run.tool_call_count, 5)
+        sleep.assert_called_once_with(2)
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    def test_retry_attempts_count_toward_the_run_request_budget(self, post, sleep):
+        post.side_effect = [
+            response for _ in range(4)
+            for response in (provider_response(503), provider_response(503), completion({"content": "OK"}))
+        ]
+        with self.assertRaisesRegex(RunLimitReached, "Maximum Gemini requests"):
+            with observe_run(self.problem, None, "brainstorm", "", MODEL_NAME) as run:
+                for _ in range(5):
+                    get_ai_response([])
+        self.assertEqual(post.call_count, 12)
+        self.assertEqual(sleep.call_count, 8)
+        self.assertEqual(run.usage["requests"], 12)
+        self.assertEqual(run.usage["total_tokens"], 80)
+
+    def test_historical_usage_is_not_fabricated(self):
+        run = AIRun.objects.create(workspace=self.workspace, problem=self.problem, model="historical-model")
+        page = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        self.assertContains(page, "historical-model")
+        self.assertContains(page, "Input tokens Not recorded")
+        self.assertContains(page, "Estimated cost Unavailable")

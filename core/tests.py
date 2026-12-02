@@ -4,6 +4,7 @@ from django.contrib.auth.models import User
 from django.urls import reverse
 
 from .models import (
+    AIRun, BrainstormMessage, BrainstormSession, BugReport, RequirementDocument, RequirementVersion,
     Workspace,
     WorkspaceMember,
     Client as ClientModel,
@@ -748,12 +749,12 @@ class WorkspaceSecurityTests(TestCase):
 
         response = requests.Response()
         response.status_code = 429
-        response._content = b"Too Many Requests"
+        response._content = b'{"error":{"message":"Daily quota exhausted"}}'
         build.side_effect = run_ai_build
         with (
-            patch("core.ai_service.OPENROUTER_API_KEY", "test-key"),
+            patch("core.ai_service.GEMINI_API_KEY", "test-key"),
             patch("core.ai_service.requests.post", return_value=response) as post,
-            self.assertRaisesRegex(CommandError, "free AI quota"),
+            self.assertRaisesRegex(CommandError, "Gemini API quota"),
         ):
             call_command("run_ai_timer", enable=True, once=True)
         post.assert_called_once()
@@ -767,7 +768,7 @@ class WorkspaceSecurityTests(TestCase):
         from .ai_service import AIQuotaExceeded
         from .models import AIRun
 
-        build.side_effect = AIQuotaExceeded("OpenRouter quota reached.")
+        build.side_effect = AIQuotaExceeded("Gemini quota reached.")
         self.task_a.status = "ready_ai"
         self.task_a.save(update_fields=["status"])
         self.browser.post(reverse("run_ai_task", args=[self.problem_a.pk, self.task_a.pk]))
@@ -904,7 +905,7 @@ class WorkspaceSecurityTests(TestCase):
         self.assertEqual(bug.status, "needs_human_check")
         self.assertIn(old_lesson, str(build.call_args.kwargs["messages"]))
         run = AIRun.objects.get(bug=bug)
-        self.assertTrue(run.used_lessons)
+        self.assertFalse(run.used_lessons)  # The mocked build does not contact the provider.
         self.assertEqual(run.changed_files, ["app.py"])
         detail = self.browser.get(reverse("bug_detail", args=[self.problem_a.pk, bug.pk]))
         for evidence in (
@@ -931,7 +932,7 @@ class WorkspaceSecurityTests(TestCase):
         with patch("core.execution.run_ai_build", side_effect=build.side_effect) as task_build:
             self.browser.post(reverse("run_ai_task", args=[self.problem_a.pk, self.task_a.pk]))
         self.assertIn("Test matching rules.", str(task_build.call_args.kwargs["messages"]))
-        self.assertTrue(AIRun.objects.get(task=self.task_a).used_lessons)
+        self.assertFalse(AIRun.objects.get(task=self.task_a).used_lessons)
 
 
 def successful_build(branch, base):
@@ -989,12 +990,13 @@ class ConcurrentClaimsTests(TransactionTestCase):
 
 
 class AIProviderTests(SimpleTestCase):
-    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.GEMINI_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
-    def test_quota_response_is_not_retried(self, post):
+    def test_daily_quota_response_is_not_retried(self, post):
         from .ai_service import AIQuotaExceeded, get_ai_response
 
         post.return_value.status_code = 429
+        post.return_value.json.return_value = {"error": {"message": "Daily quota exhausted"}}
         with self.assertRaises(AIQuotaExceeded):
             get_ai_response([])
         post.assert_called_once()
@@ -1017,7 +1019,7 @@ class AIProviderTests(SimpleTestCase):
         commit.assert_not_called()
 
 
-    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.GEMINI_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
     @patch("core.ai_service.execute_tool")
     def test_tool_loop_blocks_unauthorized_writes(self, execute, post):
@@ -1038,18 +1040,21 @@ class AIProviderTests(SimpleTestCase):
         execute.assert_not_called()
         self.assertFalse(result["tool_results"][0]["success"])
 
-    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.GEMINI_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
     def test_tool_budget_is_enforced_before_dispatch(self, post):
         from .ai_service import run_ai_build
 
-        post.return_value.json.return_value = {"choices": [{"message": {"tool_calls": [{}, {}]}}]}
-        with self.assertRaises(RuntimeError):
+        post.return_value.json.return_value = {"choices": [{"message": {"tool_calls": [
+            {"id": call_id, "function": {"name": "list_files", "arguments": "{}"}}
+            for call_id in ("first", "second")
+        ]}}]}
+        with self.assertRaisesRegex(RuntimeError, "maximum tool-call limit"):
             run_ai_build([], max_tool_calls=1, required_branch="ai/task-example")
         post.assert_called_once()
 
 
-    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.GEMINI_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
     @patch("core.ai_service.execute_tool")
     def test_request_budget_stops_the_tool_loop(self, execute, post):
@@ -1062,11 +1067,11 @@ class AIProviderTests(SimpleTestCase):
             }],
         }}]}
         execute.return_value = {}
-        with self.assertRaisesRegex(RuntimeError, "Maximum OpenRouter requests"):
+        with self.assertRaisesRegex(RuntimeError, "Maximum Gemini requests"):
             run_ai_build([], max_requests=1, required_branch="ai/task-example")
         post.assert_called_once()
 
-    @patch("core.ai_service.OPENROUTER_API_KEY", "test-key")
+    @patch("core.ai_service.GEMINI_API_KEY", "test-key")
     @patch("core.ai_service.requests.post")
     @patch("core.ai_service.execute_tool", return_value={"files": ["README.md"]})
     def test_repeated_reads_reuse_native_result(self, execute, post):
@@ -1089,3 +1094,144 @@ class AIProviderTests(SimpleTestCase):
         last_messages = post.call_args.kwargs["json"]["messages"]
         self.assertEqual(last_messages[-1]["tool_call_id"], "repeat")
         self.assertIn("README.md", last_messages[-1]["content"])
+
+
+class NavigationTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.workspace = Workspace.objects.create(name="Navigation workspace")
+        cls.member = User.objects.create_user(username="nav-member")
+        WorkspaceMember.objects.create(workspace=cls.workspace, user=cls.member)
+        cls.company = ClientModel.objects.create(workspace=cls.workspace, name="Navigation client")
+        cls.project = cls.make_project("Approved project")
+        cls.approve_requirements(cls.project)
+        cls.plan = TechnicalPlan.objects.create(
+            workspace=cls.workspace, problem=cls.project, status="approved",
+        )
+        BrainstormSession.objects.create(workspace=cls.workspace, problem=cls.project)
+        cls.task = Task.objects.create(
+            workspace=cls.workspace, technical_plan=cls.plan, title="Review task",
+            status="needs_human_check", ai_branch="ai/task-review",
+            pull_request_url="https://github.com/demo/output/pull/10",
+        )
+        cls.bug = BugReport.objects.create(
+            workspace=cls.workspace, task=cls.task, title="Review bug",
+            status="needs_human_check", ai_branch="ai/bug-review",
+            pull_request_url="https://github.com/demo/output/pull/11",
+        )
+        cls.ai_run = AIRun.objects.create(
+            workspace=cls.workspace, problem=cls.project, task=cls.task, run_type="build", status="succeeded",
+        )
+
+    @classmethod
+    def make_project(cls, description):
+        return Problem.objects.create(workspace=cls.workspace, client=cls.company, description=description)
+
+    @classmethod
+    def approve_requirements(cls, problem):
+        document = RequirementDocument.objects.create(
+            workspace=cls.workspace, problem=problem, status="approved",
+        )
+        RequirementVersion.objects.create(workspace=cls.workspace, document=document, version_number=1)
+
+    def setUp(self):
+        self.client.force_login(self.member)
+
+    def url(self, name, *args):
+        return reverse(name, args=[self.project.pk, *args])
+
+    def assert_link(self, response, url, label):
+        self.assertContains(response, f'href="{url}">{label}</a>')
+
+    def test_continue_project_routes_to_each_available_stage(self):
+        new = self.make_project("New project")
+        brainstormed = self.make_project("Brainstormed project")
+        session = BrainstormSession.objects.create(workspace=self.workspace, problem=brainstormed)
+        BrainstormMessage.objects.create(
+            workspace=self.workspace, session=session, sender="consultant", message="Project idea.",
+        )
+        planned = self.make_project("Requirements approved")
+        self.approve_requirements(planned)
+        other_workspace = Workspace.objects.create(name="Unrelated workspace")
+        other_company = ClientModel.objects.create(workspace=other_workspace, name="Unrelated client")
+        unrelated = Problem.objects.create(workspace=other_workspace, client=other_company, description="Private")
+        response = self.client.get(reverse("problems"))
+        for project, route in (
+            (new, "brainstorm"), (brainstormed, "requirements"),
+            (planned, "technical_plan"), (self.project, "task_board"),
+        ):
+            self.assert_link(response, reverse(route, args=[project.pk]), "Continue Project")
+        self.assert_link(response, self.url("task_board"), "View Task Board")
+        self.assertNotContains(response, reverse("brainstorm", args=[unrelated.pk]))
+        self.assertContains(response, "View Task Board", count=1)
+
+    def test_shared_navigation_and_board_shortcuts(self):
+        destinations = (
+            "brainstorm", "requirements", "technical_plan", "task_board",
+            "bug_reports", "project_skill", "run_history", "project_report",
+        )
+        for name in destinations:
+            with self.subTest(name=name):
+                response = self.client.get(self.url(name))
+                self.assertContains(response, 'aria-label="Project navigation"')
+                for destination in destinations:
+                    self.assertContains(response, f'href="{self.url(destination)}"')
+                self.assert_link(response, reverse("ai_settings"), "AI Settings")
+                self.assert_link(response, reverse("problems"), "Back to Client Problems")
+                if name in ("brainstorm", "requirements", "technical_plan"):
+                    self.assert_link(response, self.url("task_board"), "Go to Task Board")
+
+    def test_early_project_displays_prerequisites_without_redirecting_links(self):
+        project = self.make_project("Early project")
+        response = self.client.get(reverse("bug_reports", args=[project.pk]))
+        self.assertContains(response, "Task Board · Pending approval")
+        self.assertContains(response, "Technical Plan · Pending approval")
+        self.assertNotContains(response, reverse("task_board", args=[project.pk]))
+        self.assertNotContains(response, "Choose a task to report a bug")
+
+    def test_each_task_status_has_a_report_bug_link(self):
+        tasks = [self.task]
+        for status, _ in Task.STATUS_CHOICES:
+            if status != self.task.status:
+                tasks.append(Task.objects.create(
+                    workspace=self.workspace, technical_plan=self.plan, title=status, status=status,
+                ))
+        response = self.client.get(self.url("task_board"))
+        for task in tasks:
+            self.assertContains(response, f'href="{self.url("report_bug", task.pk)}"')
+        report = self.client.get(self.url("report_bug", self.task.pk))
+        self.assertContains(report, 'aria-label="Project navigation"')
+        self.assert_link(self.client.get(self.url("bug_reports")), self.url("task_board"), "Choose a task to report a bug")
+
+    def test_login_links_to_signup_only_when_enabled(self):
+        self.client.logout()
+        with override_settings(SIGNUP_ENABLED=True):
+            self.assert_link(self.client.get(reverse("login")), reverse("signup"), "Create Account")
+        with override_settings(SIGNUP_ENABLED=False):
+            self.assertNotContains(self.client.get(reverse("login")), reverse("signup"))
+
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.views.get_pull_request_changes")
+    def test_review_links_precede_approval_and_support_return_navigation(self, changes):
+        changes.return_value = {
+            "number": 10, "branch": "ai/task-review", "base": "main", "files": [],
+        }
+        for originating, origin_args, route, item in (
+            ("task_board", (), "task_changes", self.task),
+            ("bug_detail", (self.bug.pk,), "bug_changes", self.bug),
+        ):
+            with self.subTest(route=route):
+                source = self.url(originating, *origin_args)
+                target = self.url(route, item.pk)
+                page = self.client.get(source)
+                self.assert_link(page, target, "View Changes")
+                self.assertLess(
+                    page.content.index(f'href="{target}"'.encode()),
+                    page.content.index(b'value="approve"'),
+                )
+                self.assert_link(self.client.get(target), source, "Back to review")
+        bug_list = self.client.get(self.url("bug_reports"))
+        self.assertContains(bug_list, self.url("bug_detail", self.bug.pk))
+        self.assert_link(self.client.get(self.url("run_history")), self.url("run_detail", self.ai_run.pk), f"View Run {self.ai_run.pk}")
+        self.assert_link(self.client.get(self.url("run_detail", self.ai_run.pk)), self.url("run_history"), "Back to Run Logs")

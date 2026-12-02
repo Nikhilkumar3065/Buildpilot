@@ -614,6 +614,33 @@
         .alert.error { background: #fff1f2; color: #a02534; }
         .alert.warning { background: #fff8e5; color: #674a0e; }
         .alert.success { background: #edf9f0; color: #205332; }
+        .bp-project-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: .45rem;
+            margin: 0 0 1rem;
+            min-width: 0;
+        }
+        .bp-project-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            max-width: 100%;
+            padding: .45rem .7rem;
+            border: 1px solid #c4d4eb;
+            border-radius: 7px;
+            background: #fff;
+            color: #194597;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+        }
+        a.bp-project-link:hover, .bp-project-link[aria-current="page"] { background: #e8f0ff; }
+        .bp-project-link:focus-visible { outline: 3px solid #3974e3; outline-offset: 2px; }
+        .bp-project-unavailable { color: #52647a; background: #f4f6fa; }
+        .bp-project-primary, a.bp-project-primary:hover { color: #fff; background: #2256bd; border-color: #2256bd; }
     </style>
 </head>
 <body>
@@ -633,6 +660,26 @@
     </header>
     <main id="main" class="workflow-page">
         <div class="workflow-container">
+            <nav class="bp-project-nav" aria-label="Project navigation">
+                <a class="bp-project-link" href="{% url 'brainstorm' problem.pk %}"{% if request.resolver_match.url_name == "brainstorm" %} aria-current="page"{% endif %}>Brainstorm</a>
+                <a class="bp-project-link" href="{% url 'requirements' problem.pk %}"{% if request.resolver_match.url_name == "requirements" %} aria-current="page"{% endif %}>Requirements</a>
+                {% if problem.plan_available %}
+                    <a class="bp-project-link" href="{% url 'technical_plan' problem.pk %}"{% if request.resolver_match.url_name == "technical_plan" %} aria-current="page"{% endif %}>Technical Plan</a>
+                {% else %}
+                    <span class="bp-project-link bp-project-unavailable">Technical Plan · Pending approval</span>
+                {% endif %}
+                {% if problem.board_available %}
+                    <a class="bp-project-link" href="{% url 'task_board' problem.pk %}"{% if request.resolver_match.url_name == "task_board" %} aria-current="page"{% endif %}>Task Board</a>
+                {% else %}
+                    <span class="bp-project-link bp-project-unavailable">Task Board · Pending approval</span>
+                {% endif %}
+                <a class="bp-project-link" href="{% url 'bug_reports' problem.pk %}"{% if request.resolver_match.url_name == "bug_reports" %} aria-current="page"{% endif %}>Bug Reports</a>
+                <a class="bp-project-link" href="{% url 'project_skill' problem.pk %}"{% if request.resolver_match.url_name == "project_skill" %} aria-current="page"{% endif %}>Project Skill</a>
+                <a class="bp-project-link" href="{% url 'run_history' problem.pk %}"{% if request.resolver_match.url_name == "run_history" %} aria-current="page"{% endif %}>Run Logs</a>
+                <a class="bp-project-link" href="{% url 'project_report' problem.pk %}"{% if request.resolver_match.url_name == "project_report" %} aria-current="page"{% endif %}>Project Report</a>
+                <a class="bp-project-link" href="{% url 'problems' %}">Back to Client Problems</a>
+                <a class="bp-project-link" href="{% url 'ai_settings' %}">AI Settings</a>
+            </nav>
 
             <!-- Page Header -->
 
@@ -811,6 +858,10 @@
                         <div class="detail-section">
 
                             <h3>Pull Request</h3>
+
+                            {% if has_review_changes and bug.status != "needs_human_check" %}
+                                <a class="btn btn-secondary" href="{% url 'bug_changes' problem.id bug.id %}">View Changes</a>
+                            {% endif %}
 
                             {% if bug.pull_request_url %}
 
@@ -1277,6 +1328,9 @@
                                 </p>
 
                                 <div class="review-buttons">
+                                    {% if has_review_changes %}
+                                        <a class="btn btn-primary" href="{% url 'bug_changes' problem.id bug.id %}">View Changes</a>
+                                    {% endif %}
 
                                     <button type="submit"
                                             name="action"

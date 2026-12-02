@@ -109,6 +109,33 @@
             gap: 24px;
             padding: 24px 0 40px;
         }
+        .bp-project-nav {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: stretch;
+            gap: .45rem;
+            margin: 0 0 1rem;
+            min-width: 0;
+        }
+        .bp-project-link {
+            display: inline-flex;
+            align-items: center;
+            min-height: 44px;
+            max-width: 100%;
+            padding: .45rem .7rem;
+            border: 1px solid #c4d4eb;
+            border-radius: 7px;
+            background: #fff;
+            color: #194597;
+            font-size: .925rem;
+            font-weight: 700;
+            text-decoration: none;
+            overflow-wrap: anywhere;
+        }
+        a.bp-project-link:hover, .bp-project-link[aria-current="page"] { background: #e8f0ff; }
+        .bp-project-link:focus-visible { outline: 3px solid #3974e3; outline-offset: 2px; }
+        .bp-project-unavailable { color: #52647a; background: #f4f6fa; }
+        .bp-project-primary, a.bp-project-primary:hover { color: #fff; background: #2256bd; border-color: #2256bd; }
     </style>
 </head>
 <body>
@@ -119,6 +146,7 @@
                 <a class="nav-link" href="{% url 'home' %}">Home</a>
                 <a class="nav-link" href="{% url 'clients' %}">Clients</a>
                 <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+                <a class="nav-link" href="{% url 'ai_settings' %}">AI Settings</a>
             </nav>
             <form class="signout" method="post" action="{% url 'logout' %}">
                 {% csrf_token %}
@@ -127,10 +155,32 @@
         </div>
     </header>
     <main id="main" class="container page">
-        <nav class="workflow-actions" aria-label="Project navigation">
-            <a class="button secondary" href="{% url 'task_board' problem.id %}">Back to Task Board</a>
-            {% if run %}<a class="button secondary" href="{% url 'run_history' problem.id %}">Run History</a>{% endif %}
+        <nav class="bp-project-nav" aria-label="Project navigation">
+            <a class="bp-project-link" href="{% url 'brainstorm' problem.pk %}"{% if request.resolver_match.url_name == "brainstorm" %} aria-current="page"{% endif %}>Brainstorm</a>
+            <a class="bp-project-link" href="{% url 'requirements' problem.pk %}"{% if request.resolver_match.url_name == "requirements" %} aria-current="page"{% endif %}>Requirements</a>
+            {% if problem.plan_available %}
+                <a class="bp-project-link" href="{% url 'technical_plan' problem.pk %}"{% if request.resolver_match.url_name == "technical_plan" %} aria-current="page"{% endif %}>Technical Plan</a>
+            {% else %}
+                <span class="bp-project-link bp-project-unavailable">Technical Plan · Pending approval</span>
+            {% endif %}
+            {% if problem.board_available %}
+                <a class="bp-project-link" href="{% url 'task_board' problem.pk %}"{% if request.resolver_match.url_name == "task_board" %} aria-current="page"{% endif %}>Task Board</a>
+            {% else %}
+                <span class="bp-project-link bp-project-unavailable">Task Board · Pending approval</span>
+            {% endif %}
+            <a class="bp-project-link" href="{% url 'bug_reports' problem.pk %}"{% if request.resolver_match.url_name == "bug_reports" %} aria-current="page"{% endif %}>Bug Reports</a>
+            <a class="bp-project-link" href="{% url 'project_skill' problem.pk %}"{% if request.resolver_match.url_name == "project_skill" %} aria-current="page"{% endif %}>Project Skill</a>
+            <a class="bp-project-link" href="{% url 'run_history' problem.pk %}"{% if request.resolver_match.url_name == "run_history" %} aria-current="page"{% endif %}>Run Logs</a>
+            <a class="bp-project-link" href="{% url 'project_report' problem.pk %}"{% if request.resolver_match.url_name == "project_report" %} aria-current="page"{% endif %}>Project Report</a>
+            <a class="bp-project-link" href="{% url 'problems' %}">Back to Client Problems</a>
+            <a class="bp-project-link" href="{% url 'ai_settings' %}">AI Settings</a>
         </nav>
+        {% if run %}
+            <div class="workflow-actions">
+                <a class="button secondary" href="{% url 'run_history' problem.id %}">Back to Run Logs</a>
+                {% if run.bug %}<a class="button secondary" href="{% url 'bug_detail' problem.id run.bug_id %}">View Bug Details</a>{% endif %}
+            </div>
+        {% endif %}
         <header class="page-heading">
             <h1>{{ problem.client.name }} Run Log</h1>
             <p class="description">{{ problem.description }}</p>
@@ -144,13 +194,37 @@
             <p>{{ run.summary }}</p>
             {% if run.branch %}<p>Branch <code>{{ run.branch }}</code></p>{% endif %}
             {% if run.pull_request_url %}<p><a href="{{ run.pull_request_url }}">Pull request</a></p>{% endif %}
-            <p>{{ run.tool_call_count }} tool calls &middot; {% if run.used_lessons %}Project lessons supplied{% else %}No project lessons supplied{% endif %}</p>
+            <p>{{ run.tool_call_count }} tool calls</p>
+            <h3>Project skill context</h3>
+            {% if lesson_context_delivered %}
+                <p>Project skill context supplied. {{ tracked_lessons|length }} tracked lesson{{ tracked_lessons|length|pluralize }} supplied.</p>
+                {% if tracked_lessons %}
+                    <ul>{% for use in tracked_lessons %}<li>Bug #{{ use.origin_bug_id }} &middot; {{ use.origin_bug.title }}</li>{% endfor %}</ul>
+                {% endif %}
+                <p class="description">Delivery confirms Gemini accepted the context. Verify how it applied the lesson by reviewing the resulting changes.</p>
+            {% elif run.used_lessons %}
+                <p>Historical run flagged project skill context before individual delivery was tracked.</p>
+            {% else %}
+                <p>No project skill context delivery recorded.</p>
+            {% endif %}
+            <p><a href="{% url 'project_skill' problem.id %}">Project Skill File</a></p>
+            <h3>Provider usage</h3>
+            <p>{{ metrics.requests|default_if_none:"Not recorded" }} AI requests including retries</p>
+            <p>Input tokens {{ metrics.prompt_tokens|default_if_none:"Not recorded" }} &middot; Output tokens {{ metrics.completion_tokens|default_if_none:"Not recorded" }} &middot; Total tokens {{ metrics.total_tokens|default_if_none:"Not recorded" }}</p>
+            <p>Estimated cost {% if estimated_cost is not None %}${{ estimated_cost }} USD{% else %}Unavailable{% endif %}</p>
+            <p class="description">Totals use reported usage. Estimated cost follows configured token rates. Actual charges follow your Google project’s billing tier.</p>
+            <h3>Run limits</h3>
+            {% if run.limits %}
+                <p>{{ run.limits.max_total_tokens }} total tokens &middot; {{ run.limits.max_tool_calls }} tool calls &middot; {% if run.limits.max_estimated_cost is not None %}${{ run.limits.max_estimated_cost }} USD estimated{% else %}Estimated cost limit disabled{% endif %}</p>
+            {% else %}<p>Not recorded</p>{% endif %}
+            {% if run.limit_reason %}<p><strong>Limit reached</strong> {{ run.limit_reason }}</p>{% endif %}
             {% if run.changed_files %}<h3>Changed files</h3><ul>{% for path in run.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>{% endif %}
             </section>
             <h2>Execution steps</h2>
             {% for step in run.steps.all %}
                 <article class="card stack">
                     <strong>{% if step.actor == 'ai' %}AI{% else %}Native application{% endif %} &middot; {{ step.name }}</strong>
+                    {% if step.outputs.attempt %}<p>Attempt {{ step.outputs.attempt }}{% if step.outputs.http_status %} &middot; HTTP {{ step.outputs.http_status }}{% endif %}{% if step.outputs.retry_delay_seconds %} &middot; Retrying in {{ step.outputs.retry_delay_seconds }} s{% endif %}</p>{% endif %}
                     <p>{{ step.started_at }} &middot; {{ step.duration_ms }} ms &middot; {% if step.success %}Succeeded{% else %}{{ step.error }}{% endif %}</p>
                     {% if step.inputs %}<p>Inputs {{ step.inputs }}</p>{% endif %}
                     {% if step.outputs %}<p>Outputs {{ step.outputs }}</p>{% endif %}
@@ -159,9 +233,16 @@
         {% else %}
             {% for entry in runs %}
                 <article class="card stack">
-                    <a href="{% url 'run_detail' problem.id entry.pk %}">Run {{ entry.pk }}</a>
+                    <a href="{% url 'run_detail' problem.id entry.pk %}">View Run {{ entry.pk }}</a>
                     &middot; {{ entry.run_type }} &middot; {{ entry.status }} &middot; {{ entry.model }}
                     <p>{% if entry.bug %}{{ entry.bug.title }}{% elif entry.task %}{{ entry.task.title }}{% endif %} &middot; {{ entry.started_at }}{% if entry.finished_at %} &middot; {{ entry.duration_ms }} ms{% endif %}</p>
+                    {% if entry.limits %}
+                        <p>{{ entry.usage.requests }} AI requests &middot; {{ entry.tool_call_count }} tool calls &middot;
+                            {% if "total_tokens" in entry.usage %}{{ entry.usage.total_tokens }} total tokens{% else %}Tokens not recorded{% endif %} &middot;
+                            {% if entry.usage.estimated_cost and not entry.usage.unpriced_response %}${{ entry.usage.estimated_cost }} USD estimated{% else %}Estimated cost unavailable{% endif %}
+                        </p>
+                    {% endif %}
+                    {% if entry.limit_reason %}<p><strong>Limit reached</strong> {{ entry.limit_reason }}</p>{% endif %}
                 </article>
             {% empty %}<p>No AI runs yet.</p>{% endfor %}
         {% endif %}

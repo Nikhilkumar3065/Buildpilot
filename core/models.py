@@ -1,3 +1,6 @@
+from decimal import Decimal
+
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.contrib.auth.models import User
 
@@ -259,6 +262,7 @@ class Task(models.Model):
         null=True,
         blank=True
     )
+    send_back_count = models.PositiveIntegerField(default=0)
         # AI-generated GitHub branch
     ai_branch = models.CharField(
         max_length=255,
@@ -397,6 +401,20 @@ class ProjectSkill(models.Model):
     def __str__(self):
         return f"Project Skill - {self.problem_id}"
 
+class WorkspaceAISettings(models.Model):
+    workspace = models.OneToOneField(Workspace, on_delete=models.CASCADE, related_name="ai_settings")
+    max_total_tokens = models.PositiveIntegerField(
+        default=250_000, validators=[MinValueValidator(1), MaxValueValidator(10_000_000)],
+    )
+    max_estimated_cost = models.DecimalField(
+        max_digits=12, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.000001"))],
+    )
+    max_tool_calls = models.PositiveSmallIntegerField(
+        default=20, validators=[MinValueValidator(1), MaxValueValidator(20)],
+    )
+
+
 class AIRun(models.Model):
     workspace = models.ForeignKey(Workspace, on_delete=models.CASCADE)
     problem = models.ForeignKey(Problem, on_delete=models.CASCADE)
@@ -414,9 +432,23 @@ class AIRun(models.Model):
     duration_ms = models.PositiveIntegerField(default=0)
     tool_call_count = models.PositiveIntegerField(default=0)
     used_lessons = models.BooleanField(default=False)
+    limits = models.JSONField(default=dict, blank=True)
+    usage = models.JSONField(default=dict, blank=True)
+    limit_reason = models.CharField(max_length=160, blank=True)
 
     class Meta:
         ordering = ["-id"]
+
+
+class LessonUse(models.Model):
+    run = models.ForeignKey(AIRun, related_name="lesson_uses", on_delete=models.CASCADE)
+    origin_bug = models.ForeignKey(BugReport, related_name="lesson_uses", on_delete=models.CASCADE)
+    delivered_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=("run", "origin_bug"), name="unique_lesson_use_per_run"),
+        ]
 
 
 class AIRunStep(models.Model):

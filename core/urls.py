@@ -1,12 +1,16 @@
 from django.urls import path
-from django.contrib.auth import views as auth_views
+from django.contrib.auth.views import LogoutView
 from . import views
 
 urlpatterns = [
-    path('login/', auth_views.LoginView.as_view(template_name='core/login.html'), name='login'),
-    path('logout/', auth_views.LogoutView.as_view(), name='logout'),
+    path('login/', views.WorkspaceLoginView.as_view(), name='login'),
+    path('logout/', LogoutView.as_view(), name='logout'),
+    path('settings/ai/', views.ai_settings, name='ai_settings'),
+    path('projects/<int:problem_id>/report/', views.project_report, name='project_report'),
     path('projects/<int:problem_id>/runs/', views.run_history, name='run_history'),
     path('projects/<int:problem_id>/runs/<int:run_id>/', views.run_detail, name='run_detail'),
+    path('projects/<int:problem_id>/tasks/<int:item_id>/changes/', views.review_changes, {'kind': 'task'}, name='task_changes'),
+    path('projects/<int:problem_id>/bugs/<int:item_id>/changes/', views.review_changes, {'kind': 'bug'}, name='bug_changes'),
     path('signup/', views.signup, name='signup'),
     path('', views.home, name='home'),
     path('clients/', views.clients, name='clients'),

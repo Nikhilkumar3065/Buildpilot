@@ -1,5 +1,5 @@
 from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
-from .run_log import changed_paths, observe_run, record_lessons
+from .run_log import RunLimitReached, changed_paths, observe_run, stage_project_lessons
 from uuid import uuid4
 
 from django.db import transaction
@@ -167,7 +167,7 @@ def execute_task(problem, task, notify):
                 workspace=workspace,
                 problem=problem
             )
-            record_lessons(project_lessons)
+            stage_project_lessons(project_lessons)
 
             # ==========================================
             # 9. PREPARE AI PROMPTS
@@ -642,7 +642,7 @@ def execute_task(problem, task, notify):
 
         if isinstance(error, (KeyboardInterrupt, AIQuotaExceeded)):
             raise
-        if isinstance(error, AIProviderError):
+        if isinstance(error, (AIProviderError, RunLimitReached)):
             notify("error", str(error))
         else:
             notify("error", "AI execution failed. Review the Run Log before retrying.")

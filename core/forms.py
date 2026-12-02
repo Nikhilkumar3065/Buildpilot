@@ -4,8 +4,31 @@ from .models import (
     Problem,
     RequirementVersion,
     TechnicalPlan,
-    BugReport
+    BugReport,
+    WorkspaceAISettings,
 )
+from .run_log import model_pricing
+
+
+class WorkspaceAISettingsForm(forms.ModelForm):
+    class Meta:
+        model = WorkspaceAISettings
+        fields = ("max_total_tokens", "max_estimated_cost", "max_tool_calls")
+        labels = {
+            "max_total_tokens": "Maximum total tokens per run",
+            "max_estimated_cost": "Maximum estimated cost per run (USD)",
+            "max_tool_calls": "Maximum tool calls per run",
+        }
+        help_texts = {
+            "max_estimated_cost": "Leave blank to disable the estimated cost limit.",
+            "max_tool_calls": "Enter a number from 1 to 20.",
+        }
+
+    def clean_max_estimated_cost(self):
+        limit = self.cleaned_data["max_estimated_cost"]
+        if limit is not None and not model_pricing():
+            raise forms.ValidationError("Configure both Gemini pricing rates before enabling a cost limit.")
+        return limit
 
 
 class ClientForm(forms.ModelForm):

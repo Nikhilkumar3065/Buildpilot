@@ -1,0 +1,196 @@
+from unittest.mock import patch
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase
+from django.urls import reverse
+
+from .ai_service import AIProviderError, MODEL_NAME, get_ai_response
+from .models import AIRun, BugReport, Client, LessonUse, Problem, Task, TechnicalPlan, Workspace, WorkspaceMember
+from .run_log import observe_run, stage_project_lessons
+from .skill_service import get_project_skill, save_bug_lesson
+from .test_ai_errors import provider_response
+
+
+def successful_reply():
+    return provider_response(200, {"choices": [{"message": {"role": "assistant", "content": "Reviewed."}}]})
+
+
+@patch("core.ai_service.GEMINI_API_KEY", "fixture-key")
+@patch("core.github_service.GITHUB_OWNER", "demo")
+@patch("core.github_service.GITHUB_REPO", "output")
+class LessonUsageTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.workspace = Workspace.objects.create(name="Lesson workspace")
+        users = get_user_model().objects
+        cls.member = users.create_user(username="lesson-member")
+        cls.outsider = users.create_user(username="lesson-outsider")
+        other_workspace = Workspace.objects.create(name="Other workspace")
+        WorkspaceMember.objects.create(workspace=cls.workspace, user=cls.member)
+        WorkspaceMember.objects.create(workspace=other_workspace, user=cls.outsider)
+        client = Client.objects.create(workspace=cls.workspace, name="Lesson client")
+        cls.problem = Problem.objects.create(workspace=cls.workspace, client=client, description="Lesson project")
+        cls.other_problem = Problem.objects.create(workspace=cls.workspace, client=client, description="Other project")
+        plan = TechnicalPlan.objects.create(workspace=cls.workspace, problem=cls.problem, status="approved")
+        other_plan = TechnicalPlan.objects.create(workspace=cls.workspace, problem=cls.other_problem, status="approved")
+        cls.task = Task.objects.create(
+            workspace=cls.workspace, technical_plan=plan, title="Lesson task", status="ready_ai",
+            ai_branch="ai/task-lesson", pull_request_url="https://github.com/demo/output/pull/10",
+        )
+        cls.other_task = Task.objects.create(workspace=cls.workspace, technical_plan=other_plan, title="Other task")
+        cls.bug = BugReport.objects.create(
+            workspace=cls.workspace, task=cls.task, title="Prevent blank input",
+            status="needs_human_check", lesson="Validate blank input.",
+            ai_branch="ai/bug-lesson", pull_request_url="https://github.com/demo/output/pull/11",
+        )
+
+    def setUp(self):
+        self.client.force_login(self.member)
+        self.skill_url = reverse("project_skill", args=[self.problem.pk])
+        self.approve_url = reverse("review_bug_fix", args=[self.problem.pk, self.bug.pk])
+
+    def approve(self):
+        self.client.post(self.approve_url, {"action": "approve"})
+        self.bug.refresh_from_db()
+        self.assertEqual(self.bug.status, "resolved")
+        return get_project_skill(self.workspace, self.problem)
+
+    def edit(self, skill, content):
+        self.client.post(self.skill_url, {"content": content, "version": skill.updated_at.isoformat()})
+        skill.refresh_from_db()
+
+    def test_approval_persists_stable_marker_and_starts_at_zero(self):
+        skill = self.approve()
+        original = skill.content
+        self.approve()
+        skill.refresh_from_db()
+        self.assertEqual(skill.content, original)
+        self.assertEqual(original.count(f"<!-- bug-lesson-{self.bug.pk} -->"), 1)
+        self.assertIsNotNone(self.bug.resolved_at)
+        page = self.client.get(self.skill_url)
+        self.assertContains(page, "Later AI runs supplied 0")
+        self.assertContains(page, "Validate blank input.")
+        self.assertEqual(page.context["tracked_lessons"][0]["bug"].pk, self.bug.pk)
+        download = reverse("download_project_skill", args=[self.problem.pk])
+        self.assertContains(self.client.get(download), self.bug.lesson)
+        self.assertFalse(LessonUse.objects.exists())
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    def test_successful_retry_and_multiple_requests_count_once(self, post, sleep):
+        skill = self.approve()
+        post.side_effect = [provider_response(503), successful_reply(), successful_reply()]
+        messages = [{"role": "user", "content": skill.content}]
+        with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME) as run:
+            stage_project_lessons(skill.content)
+            get_ai_response(messages)
+            get_ai_response(messages)
+        use = LessonUse.objects.get(run=run)
+        self.assertEqual(use.origin_bug, self.bug)
+        self.assertGreaterEqual(use.delivered_at, run.started_at)
+        self.assertTrue(run.used_lessons)
+        sleep.assert_called_once_with(2)
+        page = self.client.get(self.skill_url)
+        self.assertContains(page, "Later AI runs supplied 1")
+        self.assertContains(page, "Last supplied")
+        detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        self.assertContains(detail, "1 tracked lesson supplied")
+        self.assertContains(detail, "Prevent blank input")
+
+    @patch("core.ai_service.requests.post")
+    def test_failed_request_and_prompt_without_skill_do_not_count(self, post):
+        skill = self.approve()
+        post.side_effect = [provider_response(401), successful_reply()]
+        with self.assertRaises(AIProviderError):
+            with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME) as failed:
+                stage_project_lessons(skill.content)
+                get_ai_response([{"role": "user", "content": skill.content}])
+        with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME) as no_skill:
+            stage_project_lessons(skill.content)
+            get_ai_response([{"role": "user", "content": "Different prompt."}])
+        self.assertFalse(failed.used_lessons)
+        self.assertFalse(no_skill.used_lessons)
+        self.assertFalse(LessonUse.objects.exists())
+
+    @patch("core.ai_service.requests.post")
+    def test_two_approved_lesson_markers_track_independently(self, post):
+        skill = self.approve()
+        historical_bug = BugReport.objects.create(
+            workspace=self.workspace, task=self.task, title="Earlier fix",
+            status="resolved", lesson="Check the boundary condition.",
+        )
+        self.assertTrue(save_bug_lesson(historical_bug))
+        skill.refresh_from_db()
+        post.return_value = successful_reply()
+        with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME) as run:
+            stage_project_lessons(skill.content)
+            get_ai_response([{"role": "user", "content": skill.content}])
+        self.assertEqual(
+            set(run.lesson_uses.values_list("origin_bug_id", flat=True)),
+            {self.bug.pk, historical_bug.pk},
+        )
+        page = self.client.get(self.skill_url)
+        self.assertEqual(
+            {entry["bug"].pk: entry["bug"].usage_count for entry in page.context["tracked_lessons"]},
+            {self.bug.pk: 1, historical_bug.pk: 1},
+        )
+
+    @patch("core.ai_service.requests.post")
+    @patch("core.views.get_bug_base_branch", return_value="main")
+    def test_task_build_rework_and_later_bug_fix_deliver_the_lesson(self, base, post):
+        self.approve()
+        post.return_value = successful_reply()
+        task_url = reverse("run_ai_task", args=[self.problem.pk, self.task.pk])
+        self.client.post(task_url)
+        Task.objects.filter(pk=self.task.pk).update(status="sent_back", review_comment="Review feedback")
+        self.client.post(task_url)
+        next_bug = BugReport.objects.create(
+            workspace=self.workspace, task=self.task, title="Another bug", status="ready_ai",
+        )
+        self.client.post(reverse("run_ai_bug", args=[self.problem.pk, next_bug.pk]))
+        self.assertEqual(
+            set(LessonUse.objects.filter(origin_bug=self.bug).values_list("run__run_type", flat=True)),
+            {"build", "rework", "bug"},
+        )
+        self.assertEqual(LessonUse.objects.filter(origin_bug=self.bug).count(), 3)
+        # Successful provider delivery still counts when the model omits required GitHub tools.
+        self.assertFalse(LessonUse.objects.exclude(run__status="failed").exists())
+
+    @patch("core.ai_service.requests.post")
+    def test_edits_are_supplied_and_removed_blocks_stop_counting(self, post):
+        skill = self.approve()
+        post.return_value = successful_reply()
+        self.edit(skill, skill.content.replace("Validate blank input.", "Check whitespace-only input."))
+        with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME):
+            stage_project_lessons(skill.content)
+            get_ai_response([{"role": "user", "content": skill.content}])
+        self.assertContains(self.client.get(self.skill_url), "Check whitespace-only input.")
+        self.assertIn("Check whitespace-only input.", post.call_args.kwargs["json"]["messages"][0]["content"])
+        self.edit(skill, skill.content.replace("Check whitespace-only input.", ""))
+        self.assertNotContains(self.client.get(self.skill_url), "Later AI runs supplied")
+        with observe_run(self.problem, self.task, "build", self.task.ai_branch, MODEL_NAME):
+            stage_project_lessons(skill.content)
+            get_ai_response([{"role": "user", "content": skill.content}])
+        self.assertEqual(LessonUse.objects.count(), 1)
+
+    @patch("core.ai_service.requests.post")
+    def test_original_bug_foreign_project_and_historical_run_are_excluded(self, post):
+        skill = self.approve()
+        post.return_value = successful_reply()
+        for problem, item, kind in (
+            (self.problem, self.bug, "bug"),
+            (self.other_problem, self.other_task, "build"),
+        ):
+            with observe_run(problem, item, kind, "ai/fixture", MODEL_NAME):
+                stage_project_lessons(skill.content)
+                get_ai_response([{"role": "user", "content": skill.content}])
+        historical = AIRun.objects.create(
+            workspace=self.workspace, problem=self.problem, task=self.task,
+            run_type="build", used_lessons=True,
+        )
+        detail_url = reverse("run_detail", args=[self.problem.pk, historical.pk])
+        self.assertContains(self.client.get(detail_url), "before individual delivery was tracked")
+        self.assertFalse(LessonUse.objects.exists())
+        self.client.force_login(self.outsider)
+        self.assertEqual(self.client.get(self.skill_url).status_code, 404)
+        self.assertEqual(self.client.get(detail_url).status_code, 404)

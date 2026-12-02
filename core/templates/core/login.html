@@ -153,7 +153,9 @@
                 <input type="hidden" name="next" value="{{ next }}">
                 <button class="button primary" type="submit">Sign In</button>
             </form>
-            <p class="auth-footer">New to BuildPilot? <a href="{% url 'signup' %}">Create Account</a></p>
+            {% if signup_enabled %}
+                <p class="auth-footer">New to BuildPilot? <a href="{% url 'signup' %}">Create Account</a></p>
+            {% endif %}
         </section>
     </main>
 </body>

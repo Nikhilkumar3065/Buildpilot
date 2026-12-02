@@ -167,6 +167,7 @@
                 <a class="nav-link" href="{% url 'home' %}">Home</a>
                 <a class="nav-link" href="{% url 'clients' %}" aria-current="page">Clients</a>
                 <a class="nav-link" href="{% url 'problems' %}">Client Problems</a>
+                <a class="nav-link" href="{% url 'ai_settings' %}">AI Settings</a>
             </nav>
             <form class="signout" method="post" action="{% url 'logout' %}">
                 {% csrf_token %}

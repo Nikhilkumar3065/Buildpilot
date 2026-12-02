@@ -157,6 +157,7 @@
         .alert.warning { background: #fff8e5; color: #674a0e; }
         .alert.success { background: #edf9f0; color: #205332; }
         .errorlist { color: #a02534; padding-left: 20px; }
+    .project-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
     </style>
 </head>
 <body>
@@ -167,6 +168,7 @@
                 <a class="nav-link" href="{% url 'home' %}">Home</a>
                 <a class="nav-link" href="{% url 'clients' %}">Clients</a>
                 <a class="nav-link" href="{% url 'problems' %}" aria-current="page">Client Problems</a>
+                <a class="nav-link" href="{% url 'ai_settings' %}">AI Settings</a>
             </nav>
             <form class="signout" method="post" action="{% url 'logout' %}">
                 {% csrf_token %}
@@ -220,7 +222,21 @@
                         <article class="card action-card">
                             <h3>{{ problem.client.name }}</h3>
                             <p class="description problem-description">{{ problem.description }}</p>
-                            <a class="button secondary" href="{% url 'brainstorm' problem.id %}">Start Brainstorming</a>
+                            <div class="project-actions">
+                                {% if problem.board_available %}
+                                    {% url 'task_board' problem.pk as continue_url %}
+                                {% elif problem.plan_available %}
+                                    {% url 'technical_plan' problem.pk as continue_url %}
+                                {% elif problem.has_requirements or problem.has_brainstorm_input %}
+                                    {% url 'requirements' problem.pk as continue_url %}
+                                {% else %}
+                                    {% url 'brainstorm' problem.pk as continue_url %}
+                                {% endif %}
+                                <a class="button primary" href="{{ continue_url }}">Continue Project</a>
+                                {% if problem.reportable_tasks %}
+                                    <a class="button secondary" href="{% url 'task_board' problem.pk %}">View Task Board</a>
+                                {% endif %}
+                            </div>
                         </article>
                     {% endfor %}
                 </div>

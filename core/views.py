@@ -1,29 +1,37 @@
 from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
-from .run_log import observe_run, record_lessons
+from .run_log import TOKEN_FIELDS, RunLimitReached, model_pricing, observe_run, stage_project_lessons
 import json
 import markdown
 import bleach
 from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.forms import UserCreationForm
+from django.contrib.auth.views import LoginView
 from django.contrib.auth import login
 from django.conf import settings
 from django.db import transaction
 from django.http import HttpResponse, HttpResponseForbidden
-from django.db.models import OuterRef, Subquery, Q
+from django.urls import reverse
+from django.db.models import Avg, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
 from django.contrib.auth.decorators import login_required
 from .execution import claim_execution, execute_task, ready_tasks
-from .skill_service import save_bug_lesson,get_project_skill,get_project_lessons
+from .skill_service import (
+    approved_project_lessons, get_project_lessons, get_project_skill, lesson_blocks, save_bug_lesson,
+)
 import requests
 from uuid import uuid4
 from .github_service import (
     GITHUB_API_URL,
     GITHUB_OWNER,
     GITHUB_REPO,
+    PullRequestChangesError,
     get_github_headers,
+    get_pull_request_changes,
     pull_request_number,
     validate_ai_branch,
 )
-from .forms import ClientForm, ProblemForm,RequirementForm,TechnicalPlanForm,BugReportForm
+from .forms import (
+    ClientForm, ProblemForm, RequirementForm, TechnicalPlanForm, BugReportForm, WorkspaceAISettingsForm,
+)
 from .models import (
     Client,
     Problem,
@@ -38,12 +46,37 @@ from .models import (
     BugReport,
     ProjectSkill,
     AIRun,
+    WorkspaceAISettings,
 )
 
 from .ai_service import ( get_ai_response,generate_technical_plan,generate_tasks_from_plan,run_ai_bug_fix)
 from django.utils import timezone
 from django.contrib import messages
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_POST, require_http_methods
+
+# Availability flags for links on authorized project pages.
+PROJECT_PAGE_FLAGS = {
+    "board_available": Exists(TechnicalPlan.objects.filter(
+        problem_id=OuterRef("pk"), workspace_id=OuterRef("workspace_id"), status="approved",
+    )),
+    "reportable_tasks": Exists(Task.objects.filter(
+        workspace_id=OuterRef("workspace_id"), technical_plan__workspace_id=OuterRef("workspace_id"),
+        technical_plan__problem_id=OuterRef("pk"), technical_plan__status="approved",
+    )),
+    "plan_available": Exists(RequirementVersion.objects.filter(
+        workspace_id=OuterRef("workspace_id"), document__workspace_id=OuterRef("workspace_id"),
+        document__problem_id=OuterRef("pk"), document__status="approved",
+    )),
+}
+
+
+class WorkspaceLoginView(LoginView):
+    template_name = "core/login.html"
+
+    def get_context_data(self, **kwargs):
+        return {**super().get_context_data(**kwargs), "signup_enabled": settings.SIGNUP_ENABLED}
+
+
 def signup(request):
     if not settings.SIGNUP_ENABLED:
         return HttpResponseForbidden("Account registration is closed for this demonstration.")
@@ -84,6 +117,28 @@ def home(request):
     return render(request, 'core/home.html', {
         'workspace': membership.workspace if membership else None
     })
+@login_required
+@require_http_methods(["GET", "POST"])
+def ai_settings(request):
+    workspace = get_bug_workspace(request)
+    if not workspace:
+        return HttpResponseForbidden("Workspace membership is required.")
+
+    current = WorkspaceAISettings.objects.filter(workspace=workspace).first()
+    form = WorkspaceAISettingsForm(
+        request.POST if request.method == "POST" else None,
+        instance=current or WorkspaceAISettings(workspace=workspace),
+    )
+    if request.method == "POST" and form.is_valid():
+        WorkspaceAISettings.objects.update_or_create(workspace=workspace, defaults=form.cleaned_data)
+        messages.success(request, "AI Settings saved.")
+        return redirect("ai_settings")
+
+    return render(request, "core/ai_settings.html", {
+        "workspace": workspace, "form": form, "pricing": model_pricing(),
+    })
+
+
 @login_required
 def clients(request):
     membership = WorkspaceMember.objects.filter(
@@ -142,9 +197,16 @@ def problems(request):
             workspace=workspace
         )
 
-    problem_list = Problem.objects.filter(
-        workspace=workspace
-    ).select_related('client')
+    problem_list = Problem.objects.filter(workspace=workspace).select_related("client").annotate(
+        **PROJECT_PAGE_FLAGS,
+        has_requirements=Exists(RequirementDocument.objects.filter(
+            problem_id=OuterRef("pk"), workspace_id=OuterRef("workspace_id"),
+        )),
+        has_brainstorm_input=Exists(BrainstormMessage.objects.filter(
+            session__problem_id=OuterRef("pk"), session__workspace_id=OuterRef("workspace_id"),
+            workspace_id=OuterRef("workspace_id"), sender="consultant",
+        )),
+    )
 
     return render(request, 'core/problems.html', {
         'form': form,
@@ -163,7 +225,7 @@ def brainstorm(request, problem_id):
     workspace = membership.workspace
 
     # Only allow access to problems in this workspace
-    problem = Problem.objects.filter(
+    problem = Problem.objects.annotate(**PROJECT_PAGE_FLAGS).filter(
         id=problem_id,
         workspace=workspace
     ).select_related('client').first()
@@ -205,7 +267,8 @@ def brainstorm(request, problem_id):
         history = list(session.messages.order_by("pk"))
         if not history or history[-1].sender == "consultant":
             try:
-                reply = get_ai_response(brainstorm_prompt(problem, history))
+                with observe_run(problem, None, "brainstorm", "", MODEL_NAME):
+                    reply = get_ai_response(brainstorm_prompt(problem, history))
                 with transaction.atomic():
                     BrainstormSession.objects.select_for_update().get(pk=session.pk)
                     latest_id = session.messages.order_by("-pk").values_list("pk", flat=True).first()
@@ -213,7 +276,7 @@ def brainstorm(request, problem_id):
                         BrainstormMessage.objects.create(
                             workspace=workspace, session=session, sender="ai", message=reply,
                         )
-            except AIProviderError as error:
+            except (AIProviderError, RunLimitReached) as error:
                 messages.error(request, str(error))
             except Exception:
                 messages.error(request, "BuildPilot could not save an AI reply. Please try again.")
@@ -335,7 +398,7 @@ def requirements(request, problem_id):
 
     workspace = membership.workspace
 
-    problem = Problem.objects.filter(
+    problem = Problem.objects.annotate(**PROJECT_PAGE_FLAGS).filter(
         id=problem_id,
         workspace=workspace
     ).select_related('client').first()
@@ -366,7 +429,7 @@ def requirements(request, problem_id):
         # Generate the first requirements document using AI
         if action == 'generate' and not document:
             try:
-                with transaction.atomic():
+                with observe_run(problem, None, "requirements", "", MODEL_NAME), transaction.atomic():
                     Problem.objects.select_for_update().get(pk=problem.pk, workspace=workspace)
                     if RequirementDocument.objects.filter(problem=problem, workspace=workspace).exists():
                         return redirect("requirements", problem_id=problem.pk)
@@ -390,7 +453,7 @@ def requirements(request, problem_id):
 
             except BrainstormingRequired:
                 messages.warning(request, "Add a brainstorming message before generating requirements.")
-            except AIProviderError as error:
+            except (AIProviderError, RunLimitReached) as error:
                 messages.error(request, str(error))
             except Exception:
                 messages.error(request, "BuildPilot could not generate requirements. Please try again.")
@@ -451,7 +514,7 @@ def technical_plan(request, problem_id):
 
     workspace = membership.workspace
 
-    problem = Problem.objects.filter(
+    problem = Problem.objects.annotate(**PROJECT_PAGE_FLAGS).filter(
         id=problem_id,
         workspace=workspace
     ).select_related('client').first()
@@ -496,7 +559,7 @@ def technical_plan(request, problem_id):
             if plan.status == 'draft':
 
                 try:
-                    with transaction.atomic():
+                    with observe_run(problem, None, "task_generation", "", MODEL_NAME), transaction.atomic():
                         locked_plan = TechnicalPlan.objects.select_for_update().get(
                             pk=plan.pk, workspace=workspace, problem=problem,
                         )
@@ -526,7 +589,7 @@ def technical_plan(request, problem_id):
                         problem_id=problem.id
                     )
 
-                except AIProviderError as error:
+                except (AIProviderError, RunLimitReached) as error:
                     messages.error(request, str(error))
                 except Exception:
                     messages.error(request, "BuildPilot could not generate tasks. Your plan is saved. Please try again.")
@@ -542,7 +605,7 @@ def technical_plan(request, problem_id):
         elif action == 'generate' and not plan:
 
             try:
-                with transaction.atomic():
+                with observe_run(problem, None, "technical_plan", "", MODEL_NAME), transaction.atomic():
                     Problem.objects.select_for_update().get(pk=problem.pk, workspace=workspace)
                     if TechnicalPlan.objects.filter(problem=problem, workspace=workspace).exists():
                         return redirect("technical_plan", problem_id=problem.pk)
@@ -557,7 +620,7 @@ def technical_plan(request, problem_id):
                     problem_id=problem.id
                 )
 
-            except AIProviderError as error:
+            except (AIProviderError, RunLimitReached) as error:
                 messages.error(request, str(error))
             except Exception:
                 messages.error(request, "BuildPilot could not generate the technical plan. Please try again.")
@@ -652,7 +715,7 @@ def task_board(request, problem_id):
 
     workspace = membership.workspace
 
-    problem = Problem.objects.filter(
+    problem = Problem.objects.annotate(**PROJECT_PAGE_FLAGS).filter(
         id=problem_id,
         workspace=workspace
     ).select_related('client').first()
@@ -694,30 +757,17 @@ def task_board(request, problem_id):
                 problem_id=problem.id
             )
 
+        reviewable_task = Task.objects.filter(
+            pk=task.pk, workspace=workspace, technical_plan=plan, status="needs_human_check",
+        )
+
         # Human approves AI-generated work.
         if action == 'approve':
 
-            if task.status != 'needs_human_check':
-
-                messages.error(
-                    request,
-                    'Only tasks awaiting human review can be approved.'
-                )
-
+            if reviewable_task.update(status="done", reviewed_at=timezone.now()):
+                messages.success(request, 'Task approved successfully!')
             else:
-
-                task.status = 'done'
-                task.reviewed_at = timezone.now()
-
-                task.save(update_fields=[
-                    'status',
-                    'reviewed_at'
-                ])
-
-                messages.success(
-                    request,
-                    'Task approved successfully!'
-                )
+                messages.error(request, 'Only tasks awaiting human review can be approved.')
 
         # Human sends AI-generated work back.
         elif action == 'send_back':
@@ -745,20 +795,14 @@ def task_board(request, problem_id):
 
                 else:
 
-                    task.status = 'sent_back'
-                    task.review_comment = review_comment
-                    task.reviewed_at = timezone.now()
-
-                    task.save(update_fields=[
-                        'status',
-                        'review_comment',
-                        'reviewed_at'
-                    ])
-
-                    messages.success(
-                        request,
-                        'Task sent back for rework. Feedback saved successfully.'
+                    updated = reviewable_task.update(
+                        status="sent_back", review_comment=review_comment,
+                        reviewed_at=timezone.now(), send_back_count=F("send_back_count") + 1,
                     )
+                    if updated:
+                        messages.success(request, 'Task sent back for rework. Feedback saved successfully.')
+                    else:
+                        messages.error(request, 'Only tasks awaiting human review can be sent back.')
 
         # Allow ordinary status movement, but never direct approval.
         elif action == 'update_status':
@@ -929,6 +973,44 @@ def get_workspace_bug(workspace, problem, bug_id):
     )
 
 
+@login_required
+@require_http_methods(["GET"])
+def review_changes(request, problem_id, item_id, kind):
+    workspace = get_bug_workspace(request)
+    if workspace is None:
+        return HttpResponseForbidden("Workspace membership is required.")
+    problem = get_object_or_404(
+        Problem.objects.select_related("client").annotate(**PROJECT_PAGE_FLAGS), pk=problem_id,
+        workspace=workspace, client__workspace=workspace,
+    )
+    allowed_bases = ("main",)
+    if kind == "bug":
+        item = get_workspace_bug(workspace, problem, item_id)
+        back_url = reverse("bug_detail", args=[problem.pk, item.pk])
+        # A bug opened before its task merged can still target that task branch.
+        try:
+            validate_ai_branch(item.task.ai_branch)
+        except ValueError:
+            pass
+        else:
+            allowed_bases += (item.task.ai_branch,)
+    else:
+        item = get_object_or_404(
+            Task, pk=item_id, workspace=workspace,
+            technical_plan__workspace=workspace, technical_plan__problem=problem,
+        )
+        back_url = reverse("task_board", args=[problem.pk])
+
+    context = {"problem": problem, "item": item, "back_url": back_url}
+    try:
+        context["changes"] = get_pull_request_changes(
+            item.pull_request_url, item.ai_branch, allowed_bases=allowed_bases,
+        )
+    except PullRequestChangesError as error:
+        context["error"] = str(error)
+    return render(request, "core/review_changes.html", context)
+
+
 # ==========================================
 # CREATE BUG REPORT
 # ==========================================
@@ -943,7 +1025,7 @@ def report_bug(request, problem_id, task_id):
 
     # Validate project ownership.
     problem = get_object_or_404(
-        Problem,
+        Problem.objects.annotate(**PROJECT_PAGE_FLAGS),
         id=problem_id,
         workspace=workspace
     )
@@ -1013,7 +1095,7 @@ def bug_reports(request, problem_id):
         return redirect('signup')
 
     problem = get_object_or_404(
-        Problem,
+        Problem.objects.annotate(**PROJECT_PAGE_FLAGS),
         id=problem_id,
         workspace=workspace
     )
@@ -1085,7 +1167,7 @@ def bug_detail(request, problem_id, bug_id):
         return redirect('signup')
 
     problem = get_object_or_404(
-        Problem,
+        Problem.objects.annotate(**PROJECT_PAGE_FLAGS),
         id=problem_id,
         workspace=workspace
     )
@@ -1096,6 +1178,12 @@ def bug_detail(request, problem_id, bug_id):
         bug_id
     )
 
+    try:
+        validate_ai_branch(bug.ai_branch)
+        has_review_changes = pull_request_number(bug.pull_request_url) > 0
+    except ValueError:
+        has_review_changes = False
+
     return render(
         request,
         'core/bug_detail.html',
@@ -1104,6 +1192,7 @@ def bug_detail(request, problem_id, bug_id):
             'problem': problem,
             'bug': bug,
             'task': bug.task,
+            'has_review_changes': has_review_changes,
         }
     )
 
@@ -1336,7 +1425,7 @@ def run_ai_bug(request, problem_id, bug_id):
                 workspace=workspace,
                 problem=problem
             )
-            record_lessons(project_lessons)
+            stage_project_lessons(project_lessons)
 
             # ==========================================
             # EXECUTE AI Bug FIX
@@ -1480,7 +1569,7 @@ def run_ai_bug(request, problem_id, bug_id):
 
         if isinstance(error, KeyboardInterrupt):
             raise
-        if isinstance(error, AIProviderError):
+        if isinstance(error, (AIProviderError, RunLimitReached)):
             messages.error(request, str(error))
         else:
             messages.error(
@@ -1770,7 +1859,7 @@ def project_skill(request, problem_id):
         return redirect("signup")
 
     problem = get_object_or_404(
-        Problem,
+        Problem.objects.annotate(**PROJECT_PAGE_FLAGS),
         id=problem_id,
         workspace=workspace
     )
@@ -1841,6 +1930,12 @@ def project_skill(request, problem_id):
             problem_id=problem.id
         )
 
+    blocks = lesson_blocks(skill.content)
+    project_uses = Q(lesson_uses__run__workspace=workspace, lesson_uses__run__problem=problem)
+    lessons = approved_project_lessons(workspace.pk, problem.pk).filter(pk__in=blocks).annotate(
+        usage_count=Count("lesson_uses", filter=project_uses),
+        last_used=Max("lesson_uses__delivered_at", filter=project_uses),
+    )
     return render(
         request,
         "core/project_skill.html",
@@ -1848,7 +1943,8 @@ def project_skill(request, problem_id):
             "workspace": workspace,
             "problem": problem,
             "skill": skill,
-            "skill_version": skill.updated_at.isoformat()
+            "skill_version": skill.updated_at.isoformat(),
+            "tracked_lessons": [{"bug": bug, "text": blocks[bug.pk]} for bug in lessons],
         }
     )
 
@@ -1951,7 +2047,8 @@ def run_next_ai_task(request, problem_id):
 
 def project_runs(user, problem_id):
     problem = get_object_or_404(
-        Problem, pk=problem_id, workspace__in=WorkspaceMember.objects.filter(
+        Problem.objects.select_related("client").annotate(**PROJECT_PAGE_FLAGS), pk=problem_id,
+        client__workspace_id=F("workspace_id"), workspace__in=WorkspaceMember.objects.filter(
             user=user,
         ).values("workspace_id"),
     )
@@ -1972,6 +2069,40 @@ def project_runs(user, problem_id):
 
 
 @login_required
+@require_http_methods(["GET"])
+def project_report(request, problem_id):
+    problem, runs = project_runs(request.user, problem_id)
+    workspace_id = problem.workspace_id
+    tasks = Task.objects.filter(
+        workspace_id=workspace_id, technical_plan__workspace_id=workspace_id,
+        technical_plan__problem=problem,
+    )
+    task_counts = tasks.aggregate(
+        total=Count("pk"),
+        completed=Count("pk", filter=Q(status="done")),
+        sent_back=Count("pk", filter=(
+            Q(send_back_count__gt=0) | Q(status="sent_back") | ~Q(review_comment="")
+        )),
+        recorded_events=Sum("send_back_count", default=0),
+    )
+    bugs = BugReport.objects.filter(workspace_id=workspace_id, task__in=tasks)
+    bug_counts = bugs.aggregate(reported=Count("pk"), fixed=Count("pk", filter=Q(status="resolved")))
+    timings = runs.filter(
+        task__in=tasks.filter(status="done"), bug__isnull=True, run_type__in=("build", "rework"),
+        finished_at__isnull=False, duration_ms__gt=0,
+    ).order_by().values("task_id").annotate(task_duration=Sum("duration_ms")).aggregate(
+        average_ms=Avg("task_duration"), timed_tasks=Count("task_duration"),
+    )
+    average_ms = timings["average_ms"]
+    return render(request, "core/project_report.html", {
+        "problem": problem, "tasks": task_counts, "bugs": bug_counts,
+        "average_seconds": average_ms / 1000 if average_ms is not None else None,
+        "timed_tasks": timings["timed_tasks"],
+        "completion_percent": 100 * task_counts["completed"] / task_counts["total"] if task_counts["total"] else 0,
+    })
+
+
+@login_required
 def run_history(request, problem_id):
     problem, runs = project_runs(request.user, problem_id)
     return render(request, "core/run_log.html", {
@@ -1983,4 +2114,28 @@ def run_history(request, problem_id):
 def run_detail(request, problem_id, run_id):
     problem, runs = project_runs(request.user, problem_id)
     run = get_object_or_404(runs.prefetch_related("steps"), pk=run_id)
-    return render(request, "core/run_log.html", {"problem": problem, "run": run})
+    usage = run.usage
+    if not run.limits:
+        # Some pre-settings runs already recorded Gemini usage in their steps.
+        usage = {}
+        for step in run.steps.all():
+            if step.actor == "ai":
+                usage["requests"] = usage.get("requests", 0) + 1
+                tokens = step.outputs.get("usage", {})
+                for field in TOKEN_FIELDS:
+                    count = tokens.get(field)
+                    if type(count) is int and count >= 0:
+                        usage[field] = usage.get(field, 0) + count
+    tracked_lessons = list(run.lesson_uses.filter(
+        origin_bug__in=approved_project_lessons(problem.workspace_id, problem.pk),
+    ).select_related("origin_bug").order_by("origin_bug_id"))
+    return render(request, "core/run_log.html", {
+        "problem": problem, "run": run,
+        "lesson_context_delivered": bool(tracked_lessons) or any(
+            step.actor == "ai" and step.outputs.get("skill_context_delivered") is True
+            for step in run.steps.all()
+        ),
+        "tracked_lessons": tracked_lessons,
+        "metrics": {field: usage.get(field) for field in (*TOKEN_FIELDS, "requests")},
+        "estimated_cost": None if usage.get("unpriced_response") else usage.get("estimated_cost"),
+    })
