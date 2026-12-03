@@ -33,6 +33,8 @@ class RunContext:
     deadline: float
     pending_steps: list | None
     lesson_content: str = ""
+    retry_demo: bool = False
+    request_sequence: int = 0
 
 
 def model_pricing():
@@ -49,7 +51,7 @@ def model_pricing():
 
 
 @contextmanager
-def observe_run(problem, item, run_type, branch, model):
+def observe_run(problem, item, run_type, branch, model, *, retry_demo=False):
     limits = WorkspaceAISettings.objects.filter(workspace_id=problem.workspace_id).first()
     if limits is None:
         limits = WorkspaceAISettings()
@@ -67,7 +69,7 @@ def observe_run(problem, item, run_type, branch, model):
     )
     started = monotonic()
     # Planning writes run inside an atomic transaction. Keep its steps through rollback.
-    context = RunContext(run, started + RUN_DEADLINE_SECONDS, [] if item is None else None)
+    context = RunContext(run, started + RUN_DEADLINE_SECONDS, [] if item is None else None, retry_demo=retry_demo)
     token = active_run.set(context)
     try:
         yield run
@@ -204,14 +206,15 @@ def redact_metadata(value):
     return re.sub(r"(?:gh[pousr]_|github_pat_|sk-or-v1-)[A-Za-z0-9_-]+", "[redacted]", value)
 
 
-def record_step(actor, name, started, *, inputs=None, outputs=None, error=""):
+def record_step(actor, name, started, *, inputs=None, outputs=None, error="", finished=None):
     context = active_run.get()
     if context:
+        finished = monotonic() if finished is None else finished
         step = AIRunStep(
             run=context.run, actor=actor, name=name,
             inputs={key: redact_metadata(value)[:255] for key, value in (inputs or {}).items()},
             outputs=outputs or {}, success=not error,
-            error=error[:120], duration_ms=int((monotonic() - started) * 1000),
+            error=error[:120], duration_ms=int((finished - started) * 1000),
         )
         if context.pending_steps is None:
             step.save()

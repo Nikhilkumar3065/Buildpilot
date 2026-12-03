@@ -81,7 +81,14 @@ class RunLimitsTests(TestCase):
             completion({"content": "Finished"}, input_tokens=20, output_tokens=6, total_tokens=30),
         ]
         execute.return_value = {"content": {"path": "app.py"}}
-        with observe_run(self.problem, None, "build", branch, MODEL_NAME) as run:
+        with (
+            patch("core.ai_service.monotonic", return_value=0) as clock,
+            observe_run(self.problem, None, "build", branch, MODEL_NAME) as run,
+        ):
+            def advance_clock(delay):
+                clock.return_value += delay + 0.125
+
+            sleep.side_effect = advance_clock
             self.assertEqual(run_ai_build([], required_branch=branch)["final_answer"], "Finished")
 
         run.refresh_from_db()
@@ -99,9 +106,21 @@ class RunLimitsTests(TestCase):
         self.assertEqual([step.outputs["attempt"] for step in steps], [1, 1, 2])
         self.assertEqual([step.outputs["http_status"] for step in steps], [200, 429, 200])
         self.assertEqual([step.success for step in steps], [True, False, True])
+        self.assertEqual([step.outputs["request_sequence"] for step in steps], [1, 2, 2])
+        self.assertEqual(steps[1].outputs["retry_delay_seconds"], 3)
+        self.assertEqual(steps[1].outputs["retry_wait_seconds"], 3.125)
+        self.assertLessEqual(steps[1].outputs["attempt_started_at"], steps[1].outputs["attempt_finished_at"])
+        self.assertLessEqual(steps[1].outputs["attempt_finished_at"], steps[2].outputs["attempt_started_at"])
         detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
-        for label in ("Input tokens 34", "Total tokens 53", "Attempt 2", "Retrying in 3 s"):
+        for label in ("Input tokens 34", "Total tokens 53", "Attempt 2", "Configured Backoff 3 seconds",
+                      "Actual Retry Wait Time", "3.125 seconds", "Request 2"):
             self.assertContains(detail, label)
+        for key in ("attempt_started_at", "attempt_finished_at", "retry_wait_seconds", "request_sequence"):
+            steps[1].outputs.pop(key)
+        steps[1].save(update_fields=["outputs"])
+        historical = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        self.assertContains(historical, "Retry wait time was not recorded for this execution.")
+        self.assertNotContains(historical, "0.000 seconds")
 
     @patch("core.ai_service.sleep")
     @patch("core.ai_service.requests.post")
@@ -120,6 +139,10 @@ class RunLimitsTests(TestCase):
                 self.assertEqual(sleep.call_args_list, [call(2), call(4)] if attempts == 3 else [])
                 self.assertEqual(run.usage["requests"], attempts)
                 self.assertEqual(list(run.steps.values_list("outputs__attempt", flat=True)), list(range(1, attempts + 1)))
+                if attempts == 3:
+                    detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+                    self.assertEqual(detail.context["retry_count"], 2)
+                    self.assertContains(detail, "Attempt 3")
 
     @patch("core.ai_service.requests.post")
     @patch("core.ai_service.execute_tool")

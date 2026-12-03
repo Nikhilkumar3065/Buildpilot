@@ -18,6 +18,7 @@ load_dotenv()
 # Optional Gemini estimate rates in USD per million tokens.
 GEMINI_INPUT_USD_PER_MILLION = os.getenv("GEMINI_INPUT_USD_PER_MILLION")
 GEMINI_OUTPUT_USD_PER_MILLION = os.getenv("GEMINI_OUTPUT_USD_PER_MILLION")
+BUILDPILOT_RETRY_DEMO = os.getenv("BUILDPILOT_RETRY_DEMO", "false").lower() == "true"
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 

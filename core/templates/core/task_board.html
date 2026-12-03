@@ -1194,6 +1194,18 @@
 
                                 </form>
 
+                                {% if retry_demo_available %}
+                                    <form method="post"
+                                          action="{% url 'run_ai_task' problem.id task.id %}"
+                                          class="run-ai-form ai-execution-form"
+                                          data-loading-message="AI is running the controlled retry demonstration.">
+                                        {% csrf_token %}
+                                        <input type="hidden" name="retry_demo" value="1">
+                                        <button type="submit" class="run-ai-button ai-execution-button">Run AI with Retry Demo</button>
+                                        <p>Controlled demonstration: simulates one temporary provider failure and exercises the existing automatic retry mechanism.</p>
+                                    </form>
+                                {% endif %}
+
                             </div>
 
                         {% endif %}

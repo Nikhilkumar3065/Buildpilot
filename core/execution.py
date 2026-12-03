@@ -52,7 +52,7 @@ def ready_tasks():
     ).select_related("technical_plan__problem").order_by("task_order", "pk")
 
 
-def execute_task(problem, task, notify):
+def execute_task(problem, task, notify, *, retry_demo=False):
     plan = task.technical_plan
     workspace = problem.workspace
 
@@ -158,7 +158,9 @@ def execute_task(problem, task, notify):
 
     try:
 
-        with observe_run(problem, task, "rework" if is_rework else "build", branch_name, MODEL_NAME) as run:
+        with observe_run(
+            problem, task, "rework" if is_rework else "build", branch_name, MODEL_NAME, retry_demo=retry_demo,
+        ) as run:
             # ==========================================
             # 8. LOAD PROJECT LESSONS
             # ==========================================

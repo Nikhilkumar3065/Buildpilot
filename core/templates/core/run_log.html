@@ -95,6 +95,18 @@
 
         .workflow-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
         .card { overflow-wrap: anywhere; }
+        .retry-timeline {
+            margin: 0;
+            padding-left: 1rem;
+            border-left: 3px solid #c4d4eb;
+            list-style: none;
+        }
+        .retry-wait {
+            display: block;
+            color: #2256bd;
+            font-size: 2rem;
+            line-height: 1.2;
+        }
 
         @media (max-width: 44rem) {
             .topbar-inner { gap: .25rem 1rem; }
@@ -219,6 +231,44 @@
             {% else %}<p>Not recorded</p>{% endif %}
             {% if run.limit_reason %}<p><strong>Limit reached</strong> {{ run.limit_reason }}</p>{% endif %}
             {% if run.changed_files %}<h3>Changed files</h3><ul>{% for path in run.changed_files %}<li><code>{{ path }}</code></li>{% endfor %}</ul>{% endif %}
+            </section>
+            <section class="card stack" aria-labelledby="retry-heading">
+                <h2 id="retry-heading">Automatic Retry Details</h2>
+                {% if controlled_retry_demo %}<h3>Controlled Retry Demonstration</h3>{% endif %}
+                {% if retry_requests %}
+                    <p><strong>Total Retry Count</strong> {{ retry_count }}</p>
+                    {% if retry_wait_total is not None %}
+                        <p><strong>Total Retry Waiting Time</strong> {{ retry_wait_total|floatformat:3 }} seconds</p>
+                    {% else %}
+                        <p>Retry wait time was not recorded for this execution.</p>
+                    {% endif %}
+                    {% for entry in retry_requests %}
+                        <h3>Request {{ entry.sequence }}</h3>
+                        <ol class="retry-timeline stack">
+                            {% for row in entry.attempts %}
+                                {% with step=row.step %}
+                                    <li>
+                                        <strong>Attempt {{ step.outputs.attempt }}</strong>
+                                        <p>{% if step.outputs.http_status %}HTTP {{ step.outputs.http_status }} &middot; {% endif %}{% if step.success %}Successful response{% else %}{{ step.error }}{% endif %}</p>
+                                        {% if row.started %}
+                                            <p>Started {{ row.started|date:"M j, Y, H:i:s T" }} &middot; Ended {{ row.finished|date:"M j, Y, H:i:s T" }}</p>
+                                        {% else %}
+                                            <p>Step logged {{ step.started_at|date:"M j, Y, H:i:s T" }}</p>
+                                        {% endif %}
+                                        {% if step.outputs.retry_delay_seconds %}
+                                            <p>Configured Backoff {{ step.outputs.retry_delay_seconds }} seconds</p>
+                                        {% endif %}
+                                        {% if "retry_wait_seconds" in step.outputs %}
+                                            <p>Actual Retry Wait Time <strong class="retry-wait">{{ step.outputs.retry_wait_seconds|floatformat:3 }} seconds</strong></p>
+                                        {% endif %}
+                                    </li>
+                                {% endwith %}
+                            {% endfor %}
+                        </ol>
+                    {% endfor %}
+                {% else %}
+                    <p>No automatic retries were required for this run.</p>
+                {% endif %}
             </section>
             <h2>Execution steps</h2>
             {% for step in run.steps.all %}

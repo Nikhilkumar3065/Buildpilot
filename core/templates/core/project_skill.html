@@ -100,6 +100,20 @@
         }
 
         .card { overflow-wrap: anywhere; }
+        .tracked-lessons { margin-bottom: 24px; }
+        .lesson-cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+            gap: 1rem;
+        }
+        .lesson-text { white-space: pre-wrap; }
+        .lesson-meta { color: #52647a; }
+        .lesson-count {
+            display: block;
+            color: #2256bd;
+            font-size: 2.25rem;
+            line-height: 1.15;
+        }
 
         @media (max-width: 44rem) {
             .topbar-inner { gap: .25rem 1rem; }
@@ -563,19 +577,25 @@
 
             </div>
 
-            <section class="card" aria-labelledby="tracked-lessons-heading">
+            <section class="tracked-lessons stack" aria-labelledby="tracked-lessons-heading">
                 <h2 id="tracked-lessons-heading">Tracked lessons</h2>
-                <p>Counts start when lesson tracking was introduced. They show how often later AI runs received each lesson.</p>
+                <p>The lesson use count increases when a subsequent AI execution receives this saved lesson. Each lesson is counted once per run, including runs with retries.</p>
+                <div class="lesson-cards">
                 {% for lesson in tracked_lessons %}
-                    <article>
+                    <article class="card stack">
                         <h3>{{ lesson.bug.title }}</h3>
-                        <p>Origin Bug #{{ lesson.bug.pk }} &middot; Saved {{ lesson.bug.resolved_at|date:"F j, Y"|default:"Not recorded" }}</p>
-                        <p style="white-space: pre-wrap; overflow-wrap: anywhere">{{ lesson.text }}</p>
-                        <p>Later AI runs supplied {{ lesson.bug.usage_count }}{% if lesson.bug.last_used %} &middot; Last supplied {{ lesson.bug.last_used|date:"F j, Y, H:i" }}{% endif %}</p>
+                        <p class="lesson-meta">Origin Bug #{{ lesson.bug.pk }} &middot; Saved {{ lesson.bug.resolved_at|date:"F j, Y"|default:"Not recorded" }}</p>
+                        <p class="lesson-text">{{ lesson.text }}</p>
+                        <div>
+                            <p>Lesson Use Count <strong class="lesson-count">{{ lesson.bug.usage_count }}</strong></p>
+                            <p class="lesson-meta">Later AI runs supplied</p>
+                            <p class="lesson-meta">{% if lesson.bug.last_used %}Last supplied: {{ lesson.bug.last_used|date:"F j, Y, H:i:s" }}{% else %}This lesson has never been supplied.{% endif %}</p>
+                        </div>
                     </article>
                 {% empty %}
                     <p>No tracked bug lessons are present in this skill file.</p>
                 {% endfor %}
+                </div>
             </section>
 
             <div class="layout">

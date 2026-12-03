@@ -7,7 +7,7 @@ from email.utils import parsedate_to_datetime
 from time import monotonic, sleep
 
 from .run_log import (
-    TOKEN_FIELDS, RunLimitReached, RunValidationError, changed_paths, check_run_limits,
+    TOKEN_FIELDS, RunLimitReached, RunValidationError, active_run, changed_paths, check_run_limits,
     check_tool_budget, record_artifacts, record_lesson_delivery, record_provider_usage, record_step, redact_metadata,
     remaining_requests, time_remaining,
 )
@@ -178,12 +178,18 @@ def request_completion(payload):
     except AIProviderError as error:
         record_step("ai", "Gemini configuration", started, error=str(error))
         raise
+    context = active_run.get()
+    if context:
+        context.request_sequence += 1
     for attempt in range(1, 4):
         if remaining_requests(MAX_AI_REQUESTS) <= 0:
             raise RunLimitReached("Maximum Gemini requests reached for this run.")
         max_tokens = check_run_limits()
         started = monotonic()
         outputs = {"attempt": attempt, "retry_delay_seconds": 0}
+        if context:
+            outputs["request_sequence"] = context.request_sequence
+            outputs["attempt_started_at"] = datetime.now(timezone.utc).isoformat()
         response = None
         tokens = {}
         response_ok = False
@@ -191,12 +197,18 @@ def request_completion(payload):
         failure = None
 
         try:
-            response = requests.post(
-                API_URL, headers=headers,
-                json={**payload, "model": MODEL_NAME, "max_tokens": max_tokens},
-                timeout=min(45, max(1, time_remaining() / 2)),
-                allow_redirects=False,
-            )
+            if context and context.retry_demo:
+                context.retry_demo = False
+                outputs["simulated_failure"] = True
+                response = requests.Response()
+                response.status_code = 503
+            else:
+                response = requests.post(
+                    API_URL, headers=headers,
+                    json={**payload, "model": MODEL_NAME, "max_tokens": max_tokens},
+                    timeout=min(45, max(1, time_remaining() / 2)),
+                    allow_redirects=False,
+                )
         except requests.Timeout:
             retriable = True
             failure = AIProviderError("Gemini took too long to respond. Please try again.")
@@ -224,7 +236,10 @@ def request_completion(payload):
                     outputs["usage"] = tokens
 
             if not response_ok:
-                failure = provider_error(response)
+                failure = (
+                    AIProviderError("Simulated temporary provider failure")
+                    if outputs.get("simulated_failure") else provider_error(response)
+                )
                 retriable = status in (500, 502, 503, 504) or (status == 429 and transient_quota(data))
             else:
                 try:
@@ -249,14 +264,26 @@ def request_completion(payload):
             if delivered is not None:
                 outputs["skill_context_delivered"] = True
                 outputs["tracked_lessons_delivered"] = delivered
-        record_step("ai", "Gemini completion", started, outputs=outputs, error=str(failure or ""))
+        finished = monotonic()
+        if context:
+            outputs["attempt_finished_at"] = datetime.now(timezone.utc).isoformat()
+        try:
+            if delay:
+                wait_started = monotonic()
+                try:
+                    sleep(delay)
+                finally:
+                    outputs["retry_wait_seconds"] = round(monotonic() - wait_started, 3)
+        finally:
+            record_step(
+                "ai", "Gemini completion", started, outputs=outputs, error=str(failure or ""), finished=finished,
+            )
         if limit:
             raise limit
         if failure is None:
             return message
         if not delay:
             raise failure
-        sleep(delay)
 
 
 # ==========================================

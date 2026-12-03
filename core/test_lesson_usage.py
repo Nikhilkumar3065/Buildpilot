@@ -1,7 +1,7 @@
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client as DjangoClient, TestCase, override_settings
 from django.urls import reverse
 
 from .ai_service import AIProviderError, MODEL_NAME, get_ai_response
@@ -68,7 +68,9 @@ class LessonUsageTests(TestCase):
         self.assertEqual(original.count(f"<!-- bug-lesson-{self.bug.pk} -->"), 1)
         self.assertIsNotNone(self.bug.resolved_at)
         page = self.client.get(self.skill_url)
-        self.assertContains(page, "Later AI runs supplied 0")
+        self.assertContains(page, '<strong class="lesson-count">0</strong>', html=True)
+        self.assertContains(page, "Lesson Use Count")
+        self.assertContains(page, "This lesson has never been supplied.")
         self.assertContains(page, "Validate blank input.")
         self.assertEqual(page.context["tracked_lessons"][0]["bug"].pk, self.bug.pk)
         download = reverse("download_project_skill", args=[self.problem.pk])
@@ -91,11 +93,73 @@ class LessonUsageTests(TestCase):
         self.assertTrue(run.used_lessons)
         sleep.assert_called_once_with(2)
         page = self.client.get(self.skill_url)
-        self.assertContains(page, "Later AI runs supplied 1")
+        self.assertContains(page, '<strong class="lesson-count">1</strong>', html=True)
         self.assertContains(page, "Last supplied")
+        self.assertEqual(page.context["tracked_lessons"][0]["bug"].last_used, use.delivered_at)
         detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
         self.assertContains(detail, "1 tracked lesson supplied")
         self.assertContains(detail, "Prevent blank input")
+
+    @patch("core.ai_service.requests.post")
+    def test_retry_demo_uses_real_backoff_and_counts_lesson_once(self, post):
+        self.approve()
+        self.member.is_staff = True
+        self.member.save(update_fields=["is_staff"])
+        board = reverse("task_board", args=[self.problem.pk])
+        task_url = reverse("run_ai_task", args=[self.problem.pk, self.task.pk])
+        self.assertContains(self.client.get(self.skill_url), '<strong class="lesson-count">0</strong>', html=True)
+        self.assertNotContains(self.client.get(board), "Run AI with Retry Demo")
+        self.assertEqual(self.client.post(task_url, {"retry_demo": "1"}).status_code, 403)
+        post.assert_not_called()
+
+        post.return_value = successful_reply()
+        with override_settings(BUILDPILOT_RETRY_DEMO=True):
+            self.assertContains(self.client.get(board), "Run AI with Retry Demo")
+            self.client.post(task_url, {"retry_demo": "1"})
+            demo = AIRun.objects.get(task=self.task)
+            self.assertContains(self.client.get(self.skill_url), '<strong class="lesson-count">1</strong>', html=True)
+            self.client.post(task_url)
+        normal = AIRun.objects.exclude(pk=demo.pk).get(task=self.task)
+        self.assertEqual(normal.steps.get(actor="ai").outputs["attempt"], 1)
+        self.assertEqual(post.call_count, 2)
+        self.assertIn(self.bug.lesson, post.call_args_list[0].kwargs["json"]["messages"][1]["content"])
+        failure, retry = demo.steps.filter(actor="ai")
+        self.assertEqual(failure.outputs["http_status"], 503)
+        self.assertTrue(failure.outputs["simulated_failure"])
+        self.assertGreaterEqual(failure.outputs["retry_wait_seconds"], 2)
+        self.assertEqual(retry.outputs["http_status"], 200)
+        self.assertEqual(demo.lesson_uses.get().origin_bug, self.bug)
+        self.assertEqual(normal.lesson_uses.get().origin_bug, self.bug)
+        detail = self.client.get(reverse("run_detail", args=[self.problem.pk, demo.pk]))
+        self.assertContains(detail, "Controlled Retry Demonstration")
+        self.assertContains(detail, "Simulated temporary provider failure")
+        self.assertContains(detail, "Actual Retry Wait Time")
+        self.assertContains(detail, "1 tracked lesson supplied")
+        normal_detail = self.client.get(reverse("run_detail", args=[self.problem.pk, normal.pk]))
+        self.assertContains(normal_detail, "No automatic retries were required for this run.")
+
+    @override_settings(BUILDPILOT_RETRY_DEMO=True)
+    @patch("core.ai_service.requests.post")
+    def test_retry_demo_requires_csrf_staff_membership_and_ready_task(self, post):
+        task_url = reverse("run_ai_task", args=[self.problem.pk, self.task.pk])
+        payload = {"retry_demo": "1"}
+        self.assertEqual(DjangoClient().post(task_url, payload).status_code, 302)
+        self.assertEqual(self.client.post(task_url, payload).status_code, 403)
+        self.outsider.is_staff = True
+        self.outsider.save(update_fields=["is_staff"])
+        self.client.force_login(self.outsider)
+        self.assertRedirects(self.client.post(task_url, payload), reverse("problems"))
+        self.member.is_staff = True
+        self.member.save(update_fields=["is_staff"])
+        self.client.force_login(self.member)
+        csrf_browser = DjangoClient(enforce_csrf_checks=True)
+        csrf_browser.force_login(self.member)
+        self.assertEqual(csrf_browser.post(task_url, payload).status_code, 403)
+        self.assertEqual(self.client.get(task_url).status_code, 405)
+        Task.objects.filter(pk=self.task.pk).update(status="done")
+        self.assertEqual(self.client.post(task_url, payload).status_code, 403)
+        self.assertFalse(AIRun.objects.exists())
+        post.assert_not_called()
 
     @patch("core.ai_service.requests.post")
     def test_failed_request_and_prompt_without_skill_do_not_count(self, post):

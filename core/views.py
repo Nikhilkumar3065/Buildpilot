@@ -51,6 +51,7 @@ from .models import (
 
 from .ai_service import ( get_ai_response,generate_technical_plan,generate_tasks_from_plan,run_ai_bug_fix)
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 from django.contrib import messages
 from django.views.decorators.http import require_POST, require_http_methods
 
@@ -852,7 +853,8 @@ def task_board(request, problem_id):
             'problem': problem,
             'plan': plan,
             'tasks': tasks,
-            'status_choices': Task.STATUS_CHOICES
+            'status_choices': Task.STATUS_CHOICES,
+            'retry_demo_available': settings.BUILDPILOT_RETRY_DEMO and request.user.is_staff,
         }
     )
 
@@ -860,6 +862,10 @@ def task_board(request, problem_id):
 @login_required
 @require_POST
 def run_ai_task(request, problem_id, task_id):
+
+    retry_demo = request.POST.get("retry_demo") == "1"
+    if retry_demo and not (settings.BUILDPILOT_RETRY_DEMO and request.user.is_staff):
+        return HttpResponseForbidden("Controlled retry demonstration is unavailable.")
 
     # ==========================================
     # 1. GET USER WORKSPACE
@@ -928,10 +934,14 @@ def run_ai_task(request, problem_id, task_id):
             problem_id=problem.id
         )
 
+    if retry_demo and task.status != "ready_ai":
+        return HttpResponseForbidden("Only Ready for AI tasks can use the controlled retry demonstration.")
+
     try:
         execute_task(
             problem, task,
             lambda level, message: getattr(messages, level)(request, message),
+            retry_demo=retry_demo,
         )
     except AIQuotaExceeded as error:
         messages.error(request, str(error))
@@ -2129,8 +2139,41 @@ def run_detail(request, problem_id, run_id):
     tracked_lessons = list(run.lesson_uses.filter(
         origin_bug__in=approved_project_lessons(problem.workspace_id, problem.pk),
     ).select_related("origin_bug").order_by("origin_bug_id"))
+    requests_by_sequence = []
+    for step in run.steps.all():
+        attempt = step.outputs.get("attempt")
+        if step.actor != "ai" or step.name != "Gemini completion" or not attempt:
+            continue
+        if attempt == 1 or not requests_by_sequence:
+            requests_by_sequence.append({
+                "sequence": step.outputs.get("request_sequence", len(requests_by_sequence) + 1),
+                "attempts": [],
+            })
+        started = step.outputs.get("attempt_started_at")
+        finished = step.outputs.get("attempt_finished_at")
+        requests_by_sequence[-1]["attempts"].append({
+            "step": step,
+            "started": parse_datetime(started) if started else None,
+            "finished": parse_datetime(finished) if finished else None,
+        })
+    retry_requests = [
+        entry for entry in requests_by_sequence
+        if any(row["step"].outputs["attempt"] > 1 or row["step"].outputs.get("retry_delay_seconds")
+               for row in entry["attempts"])
+    ]
+    retry_attempts = [row["step"].outputs for entry in retry_requests for row in entry["attempts"]]
+    waits = [
+        row["step"].outputs.get("retry_wait_seconds")
+        for entry in retry_requests
+        for index, row in enumerate(entry["attempts"])
+        if row["step"].outputs.get("retry_delay_seconds") or index < len(entry["attempts"]) - 1
+    ]
     return render(request, "core/run_log.html", {
         "problem": problem, "run": run,
+        "retry_requests": retry_requests,
+        "retry_count": sum(outputs["attempt"] > 1 for outputs in retry_attempts),
+        "retry_wait_total": sum(waits) if waits and None not in waits else None,
+        "controlled_retry_demo": any(outputs.get("simulated_failure") for outputs in retry_attempts),
         "lesson_context_delivered": bool(tracked_lessons) or any(
             step.actor == "ai" and step.outputs.get("skill_context_delivered") is True
             for step in run.steps.all()
