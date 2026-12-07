@@ -1,4 +1,4 @@
-from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
+from .ai_service import AIProviderError, AIQuotaExceeded, MAX_PROVIDER_RETRIES, MODEL_NAME
 from .run_log import TOKEN_FIELDS, RunLimitReached, model_pricing, observe_run, stage_project_lessons
 import json
 import markdown
@@ -840,7 +840,7 @@ def task_board(request, problem_id):
 
     latest_run = AIRun.objects.filter(
         workspace=workspace, problem=problem, task_id=OuterRef("pk"), status="succeeded",
-    ).order_by("-id")
+    ).exclude(run_type="retry_demo").order_by("-id")
     tasks = Task.objects.filter(workspace=workspace, technical_plan=plan).annotate(
         run_summary=Subquery(latest_run.values("summary")[:1]),
         changed_files=Subquery(latest_run.values("changed_files")[:1]),
@@ -938,11 +938,13 @@ def run_ai_task(request, problem_id, task_id):
         return HttpResponseForbidden("Only Ready for AI tasks can use the controlled retry demonstration.")
 
     try:
-        execute_task(
+        executed = execute_task(
             problem, task,
             lambda level, message: getattr(messages, level)(request, message),
             retry_demo=retry_demo,
         )
+        if retry_demo and executed:
+            return redirect("run_history", problem_id=problem.pk)
     except AIQuotaExceeded as error:
         messages.error(request, str(error))
     return redirect("task_board", problem_id=problem.pk)
@@ -2159,6 +2161,7 @@ def run_detail(request, problem_id, run_id):
     retry_requests = [
         entry for entry in requests_by_sequence
         if any(row["step"].outputs["attempt"] > 1 or row["step"].outputs.get("retry_delay_seconds")
+               or row["step"].outputs.get("simulated_failure")
                for row in entry["attempts"])
     ]
     retry_attempts = [row["step"].outputs for entry in retry_requests for row in entry["attempts"]]
@@ -2171,6 +2174,7 @@ def run_detail(request, problem_id, run_id):
     return render(request, "core/run_log.html", {
         "problem": problem, "run": run,
         "retry_requests": retry_requests,
+        "max_provider_retries": MAX_PROVIDER_RETRIES,
         "retry_count": sum(outputs["attempt"] > 1 for outputs in retry_attempts),
         "retry_wait_total": sum(waits) if waits and None not in waits else None,
         "controlled_retry_demo": any(outputs.get("simulated_failure") for outputs in retry_attempts),

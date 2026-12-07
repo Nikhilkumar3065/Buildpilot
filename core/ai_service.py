@@ -26,7 +26,10 @@ MODEL_NAME = "gemini-3.5-flash-lite"
 
 
 MAX_AI_REQUESTS = 12
+MAX_PROVIDER_RETRIES = 2
 MAX_TOOL_CALLS = 20
+# One completion per tool call, one final confirmation, and two spare attempts.
+MAX_BUILD_REQUESTS = MAX_TOOL_CALLS + 1 + MAX_PROVIDER_RETRIES
 
 
 class AIProviderError(RuntimeError):
@@ -171,7 +174,7 @@ def provider_error(response):
     return AIProviderError(f"Gemini could not complete this request (HTTP {status}). Please try again.")
 
 
-def request_completion(payload):
+def request_completion(payload, *, max_output_tokens=8192, max_requests=MAX_AI_REQUESTS):
     started = monotonic()
     try:
         headers = gemini_headers()
@@ -181,10 +184,10 @@ def request_completion(payload):
     context = active_run.get()
     if context:
         context.request_sequence += 1
-    for attempt in range(1, 4):
-        if remaining_requests(MAX_AI_REQUESTS) <= 0:
+    for attempt in range(1, MAX_PROVIDER_RETRIES + 2):
+        if remaining_requests(max_requests) <= 0:
             raise RunLimitReached("Maximum Gemini requests reached for this run.")
-        max_tokens = check_run_limits()
+        max_tokens = min(check_run_limits(), max_output_tokens)
         started = monotonic()
         outputs = {"attempt": attempt, "retry_delay_seconds": 0}
         if context:
@@ -255,9 +258,10 @@ def request_completion(payload):
             check_run_limits()
         except RunLimitReached as error:
             limit = error
-        if retriable and attempt < 3 and not limit and remaining_requests(MAX_AI_REQUESTS) <= 0:
+        can_retry = retriable and attempt <= MAX_PROVIDER_RETRIES
+        if can_retry and not limit and remaining_requests(max_requests) <= 0:
             limit = RunLimitReached("Maximum Gemini requests reached for this run.")
-        delay = retry_delay(response, attempt) if retriable and attempt < 3 and not limit else 0
+        delay = retry_delay(response, attempt) if can_retry and not limit else 0
         outputs["retry_delay_seconds"] = delay
         if failure is None:
             delivered = record_lesson_delivery(payload["messages"])
@@ -290,7 +294,7 @@ def request_completion(payload):
 # GENERAL AI RESPONSE
 # ==========================================
 
-def get_ai_response(messages, *, json_output=False):
+def get_ai_response(messages, *, json_output=False, max_output_tokens=8192):
 
     payload = {
         "messages": messages,
@@ -299,7 +303,7 @@ def get_ai_response(messages, *, json_output=False):
     if json_output:
         payload["response_format"] = {"type": "json_object"}
 
-    content = request_completion(payload).get("content")
+    content = request_completion(payload, max_output_tokens=max_output_tokens).get("content")
     if not isinstance(content, str) or not content.strip():
         raise AIProviderError("Gemini returned an empty response. Please try again.")
     return content
@@ -316,6 +320,7 @@ def run_ai_build(
     required_branch=None,
     base_branch="main",
     max_requests=MAX_AI_REQUESTS,
+    max_provider_attempts=MAX_AI_REQUESTS,
 ):
     """
     Run AI with GitHub tools and return actual execution results.
@@ -372,7 +377,9 @@ def run_ai_build(
     }
 
     max_tool_calls = min(max_tool_calls, MAX_TOOL_CALLS)
-    for _ in range(min(max_requests, MAX_AI_REQUESTS)):
+    attempt_limit = min(max_provider_attempts, MAX_BUILD_REQUESTS)
+    rounds = min(max_requests, attempt_limit)
+    for round_number in range(1, rounds + 1):
         payload = {
             "messages": list(conversation),
             "tools": active_tools,
@@ -380,7 +387,7 @@ def run_ai_build(
             "temperature": 0.2,
         }
 
-        message = request_completion(payload)
+        message = request_completion(payload, max_requests=attempt_limit)
         tool_calls = message.get("tool_calls") or []
 
         # ==========================================
@@ -409,7 +416,7 @@ def run_ai_build(
         # TOOL CALL LIMIT
         # ==========================================
 
-        if remaining_requests(MAX_AI_REQUESTS) <= 0:
+        if round_number == rounds or remaining_requests(attempt_limit) <= 0:
             raise RunLimitReached("Maximum Gemini requests reached before tool execution could be confirmed.")
         check_tool_budget(total_tool_calls, len(tool_calls), max_tool_calls)
 
@@ -549,7 +556,13 @@ def run_ai_build(
                     "result": tool_result,
                 })
 
-                if isinstance(tool_result, (dict, list)):
+                if tool_name == "commit_and_push" and isinstance(tool_result, dict):
+                    tool_content = json.dumps({
+                        "path": (tool_result.get("content") or {}).get("path"),
+                        "commit_sha": (tool_result.get("commit") or {}).get("sha"),
+                    })
+
+                elif isinstance(tool_result, (dict, list)):
 
                     tool_content = json.dumps(tool_result)
 

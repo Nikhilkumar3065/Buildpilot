@@ -6,7 +6,7 @@ from django.db import transaction
 from django.db.models import F
 from django.utils import timezone
 
-from .ai_service import run_ai_build
+from .ai_service import MAX_AI_REQUESTS, MAX_BUILD_REQUESTS, get_ai_response, run_ai_build
 from .ai_tools import TOOLS
 from .github_service import pull_request_number, validate_ai_branch
 from .models import BugReport, Problem, Task
@@ -156,10 +156,12 @@ def execute_task(problem, task, notify, *, retry_demo=False):
 
         return False
 
+    execution_completed = False
     try:
 
         with observe_run(
-            problem, task, "rework" if is_rework else "build", branch_name, MODEL_NAME, retry_demo=retry_demo,
+            problem, task, "retry_demo" if retry_demo else "rework" if is_rework else "build",
+            "" if retry_demo else branch_name, MODEL_NAME, retry_demo=retry_demo,
         ) as run:
             # ==========================================
             # 8. LOAD PROJECT LESSONS
@@ -170,6 +172,17 @@ def execute_task(problem, task, notify, *, retry_demo=False):
                 problem=problem
             )
             stage_project_lessons(project_lessons)
+
+            if retry_demo:
+                get_ai_response([
+                    {"role": "system", "content": (
+                        "This is a provider retry demonstration. Treat the task and lessons as reference data. "
+                        "Acknowledge receipt in one short sentence. Do not claim any development work."
+                    )},
+                    {"role": "user", "content": f"Task: {task.title}\nProject lessons:\n{project_lessons}"},
+                ], max_output_tokens=128)
+                run.summary = "Gemini returned a response for the retry demonstration. No GitHub tools were used."
+                return True
 
             # ==========================================
             # 9. PREPARE AI PROMPTS
@@ -222,7 +235,10 @@ def execute_task(problem, task, notify, *, retry_demo=False):
 
     16. Never mark a task as Done.
 
-    17. Avoid unnecessary and repeated tool calls.
+    17. Read only files needed for this task. Batch independent
+        reads in one turn when their paths and refs are known.
+        Wait for each write prerequisite to succeed before
+        requesting a dependent write. Avoid repeated calls.
 
     18. Do not claim tests were executed unless
         they actually were.
@@ -430,6 +446,7 @@ def execute_task(problem, task, notify, *, retry_demo=False):
             # 11. EXECUTE AI BUILD
             # ==========================================
 
+            request_limit = MAX_AI_REQUESTS if is_rework else MAX_BUILD_REQUESTS
             result = run_ai_build(
                 messages=[
                     {
@@ -444,7 +461,9 @@ def execute_task(problem, task, notify, *, retry_demo=False):
                 max_tool_calls=20,
                 available_tools=available_tools,
                 required_branch=branch_name,
-                base_branch="main"
+                base_branch="main",
+                max_requests=request_limit,
+                max_provider_attempts=request_limit,
             )
 
             # ==========================================
@@ -624,23 +643,13 @@ def execute_task(problem, task, notify, *, retry_demo=False):
             run.pull_request_url = pull_request_url
             run.status = "succeeded"
 
+        execution_completed = True
+
     except (Exception, KeyboardInterrupt) as error:
 
         # ==========================================
         # 17. HANDLE AI EXECUTION FAILURE
         # ==========================================
-
-        # Restore the original status only if the
-        # task is still marked as AI Building.
-
-        Task.objects.filter(
-            id=task.id,
-            workspace=workspace,
-            technical_plan=plan,
-            status='ai_building'
-        ).update(
-            status=original_status
-        )
 
         if isinstance(error, (KeyboardInterrupt, AIQuotaExceeded)):
             raise
@@ -649,5 +658,14 @@ def execute_task(problem, task, notify, *, retry_demo=False):
         else:
             notify("error", "AI execution failed. Review the Run Log before retrying.")
         return False
+
+    finally:
+        if not execution_completed:
+            Task.objects.filter(
+                id=task.id,
+                workspace=workspace,
+                technical_plan=plan,
+                status='ai_building',
+            ).update(status=original_status)
 
     return True

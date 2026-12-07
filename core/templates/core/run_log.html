@@ -234,7 +234,9 @@
             </section>
             <section class="card stack" aria-labelledby="retry-heading">
                 <h2 id="retry-heading">Automatic Retry Details</h2>
-                {% if controlled_retry_demo %}<h3>Controlled Retry Demonstration</h3>{% endif %}
+                {% if controlled_retry_demo or run.run_type == "retry_demo" %}<h3>Controlled Retry Demonstration</h3>{% endif %}
+                <p><strong>Automatic Retry Policy: Up to {{ max_provider_retries }} retries per request</strong></p>
+                <p>Maximum total attempts: {{ max_provider_retries|add:1 }} (1 initial attempt + {{ max_provider_retries }} retries)</p>
                 {% if retry_requests %}
                     <p><strong>Total Retry Count</strong> {{ retry_count }}</p>
                     {% if retry_wait_total is not None %}
@@ -260,6 +262,8 @@
                                         {% endif %}
                                         {% if "retry_wait_seconds" in step.outputs %}
                                             <p>Actual Retry Wait Time <strong class="retry-wait">{{ step.outputs.retry_wait_seconds|floatformat:3 }} seconds</strong></p>
+                                        {% elif step.outputs.retry_delay_seconds %}
+                                            <p>Actual retry wait time was not recorded.</p>
                                         {% endif %}
                                     </li>
                                 {% endwith %}
@@ -267,7 +271,7 @@
                         </ol>
                     {% endfor %}
                 {% else %}
-                    <p>No automatic retries were required for this run.</p>
+                    <p>No automatic retries were recorded for this run.</p>
                 {% endif %}
             </section>
             <h2>Execution steps</h2>
