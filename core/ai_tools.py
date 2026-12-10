@@ -136,7 +136,9 @@ TOOLS = [
             "description": (
                 "Open a pull request from the assigned "
                 "AI branch into the backend-assigned "
-                "base branch."
+                "base branch. Describe the actual changes in plain English. "
+                "Use low risk for minor text or styling, medium for business logic, "
+                "and high for changes to authentication, security, schema, or sensitive infrastructure."
             ),
             "parameters": {
                 "type": "object",
@@ -147,6 +149,13 @@ TOOLS = [
                     "title": {
                         "type": "string"
                     },
+                    "summary": {
+                        "type": "string"
+                    },
+                    "risk": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high"]
+                    },
                     "body": {
                         "type": "string"
                     }
@@ -154,6 +163,8 @@ TOOLS = [
                 "required": [
                     "branch_name",
                     "title",
+                    "summary",
+                    "risk",
                     "body"
                 ]
             }
@@ -353,6 +364,8 @@ def execute_tool(
             branch_name=arguments["branch_name"],
             title=arguments["title"],
             body=arguments["body"],
+            summary=arguments.get("summary"),
+            risk=arguments.get("risk"),
             base_branch=base_branch
         )
 

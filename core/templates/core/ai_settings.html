@@ -39,6 +39,32 @@
             {{ form.as_p }}
             <button type="submit">Save AI Settings</button>
         </form>
+        {% if project %}
+            <h2>Project daily AI cost</h2>
+            <form method="get">
+                <label for="budget-project">Project</label>
+                <select name="project" id="budget-project">
+                    {% for entry in projects %}
+                        <option value="{{ entry.pk }}" {% if entry.pk == project.pk %}selected{% endif %}>{{ entry.client.name }} &middot; {{ entry.description|truncatechars:70 }}</option>
+                    {% endfor %}
+                </select>
+                <button type="submit">View project budget</button>
+            </form>
+            <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="daily_cost">
+                <input type="hidden" name="project" value="{{ project.pk }}">
+                {{ daily_form.as_p }}
+                <p>Today’s recorded estimated cost <strong>${{ daily_spent|floatformat:6 }}</strong></p>
+                {% if daily_remaining is not None %}
+                    <p>Remaining today <strong>${{ daily_remaining|floatformat:6 }}</strong></p>
+                    {% if not daily_remaining %}<p role="status">Daily project cost limit reached.</p>{% endif %}
+                {% endif %}
+                {% if unpriced_runs %}<p>{{ unpriced_runs }} run{{ unpriced_runs|pluralize }} had unavailable cost data.</p>{% endif %}
+                <p>The daily budget resets at 00:00 UTC.</p>
+                <button type="submit">Save project budget</button>
+            </form>
+        {% endif %}
     </main>
 </body>
 </html>

@@ -1,4 +1,5 @@
-from unittest.mock import patch
+from time import sleep as real_sleep
+from unittest.mock import call, patch
 
 from django.contrib.auth import get_user_model
 from django.test import Client as DjangoClient, TestCase, override_settings
@@ -6,7 +7,7 @@ from django.urls import reverse
 
 from .ai_service import AIProviderError, MODEL_NAME, get_ai_response
 from .models import AIRun, BugReport, Client, LessonUse, Problem, Task, TechnicalPlan, Workspace, WorkspaceMember
-from .run_log import observe_run, stage_project_lessons
+from .run_log import observe_run, select_run_lessons, stage_project_lessons
 from .skill_service import get_project_skill, save_bug_lesson
 from .test_ai_errors import provider_response
 
@@ -50,7 +51,11 @@ class LessonUsageTests(TestCase):
         self.approve_url = reverse("review_bug_fix", args=[self.problem.pk, self.bug.pk])
 
     def approve(self):
-        self.client.post(self.approve_url, {"action": "approve"})
+        with patch("core.views.get_pull_request_changes", return_value={
+            "head_sha": "a" * 40, "merged": True,
+            "files": [{"filename": "tests.py", "status": "modified", "patch": "+    self.assertFalse(value)"}],
+        }), patch("core.views.bug_ci_status", return_value="Passed"):
+            self.client.post(self.approve_url, {"action": "approve"})
         self.bug.refresh_from_db()
         self.assertEqual(self.bug.status, "resolved")
         return get_project_skill(self.workspace, self.problem)
@@ -58,6 +63,68 @@ class LessonUsageTests(TestCase):
     def edit(self, skill, content):
         self.client.post(self.skill_url, {"content": content, "version": skill.updated_at.isoformat()})
         skill.refresh_from_db()
+
+    @override_settings(BUILDPILOT_RETRY_DEMO=True)
+    @patch("core.execution.run_ai_build")
+    @patch("core.ai_service.requests.post")
+    @patch("core.ai_service.sleep", wraps=real_sleep)
+    def test_retry_exhaustion_stops_after_two_waits_and_restores_task(self, sleep, post, build):
+        self.approve()
+        self.member.is_staff = True
+        self.member.save(update_fields=["is_staff"])
+        self.assertContains(self.client.get(reverse("task_board", args=[self.problem.pk])),
+                            "Demonstrate Retry Exhaustion")
+        response = self.client.post(
+            reverse("run_ai_task", args=[self.problem.pk, self.task.pk]),
+            {"retry_demo": "exhaustion"},
+        )
+        self.assertRedirects(response, reverse("run_history", args=[self.problem.pk]))
+        run = AIRun.objects.get(run_type="retry_demo")
+        attempts = list(run.steps.filter(name="Gemini completion").order_by("pk"))
+        selection = run.steps.get(name="Project lesson selection")
+        self.assertLess(selection.pk, attempts[0].pk)
+        self.assertLessEqual(selection.outputs["selected_at"], attempts[0].outputs["attempt_started_at"])
+        self.assertEqual([step.outputs["attempt"] for step in attempts], [1, 2, 3])
+        self.assertTrue(all(step.outputs["simulated_failure"] for step in attempts))
+        self.assertEqual([step.outputs["http_status"] for step in attempts], [503, 503, 503])
+        self.assertEqual(sleep.call_args_list, [call(2), call(4)])
+        self.assertGreaterEqual(attempts[0].outputs["retry_wait_seconds"], 1.9)
+        self.assertGreaterEqual(attempts[1].outputs["retry_wait_seconds"], 3.9)
+        self.assertEqual(run.status, "failed")
+        self.assertIn("Retry limit reached", run.limit_reason)
+        self.assertFalse(run.lesson_uses.exists())
+        self.assertFalse(run.used_lessons)
+        self.task.refresh_from_db()
+        self.assertEqual(self.task.status, "ready_ai")
+        post.assert_not_called()
+        build.assert_not_called()
+        detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        self.assertContains(detail, "Retry limit reached")
+        self.assertContains(detail, "Delivery unconfirmed")
+
+    def test_selection_ranks_three_project_lessons_and_logs_reasons(self):
+        self.approve()
+        for title, lesson in (
+            ("Username boundary", "Validate username length."),
+            ("Username length validation", "Validate username length before saving."),
+            ("Username", "Reject invalid username."),
+            ("Date parsing", "Parse timestamps."),
+        ):
+            bug = BugReport.objects.create(
+                workspace=self.workspace, task=self.task, status="resolved", title=title, lesson=lesson,
+            )
+            save_bug_lesson(bug)
+        with observe_run(self.problem, self.task, "build", "", MODEL_NAME) as run:
+            selected = select_run_lessons(self.problem, "Validate username length before saving")
+            step = run.steps.get(name="Project lesson selection")
+            rows = step.outputs["lessons"]
+            self.assertEqual([row["rank"] for row in rows], [1, 2, 3])
+            self.assertEqual(rows[0]["title"], "Username length validation")
+            self.assertIn("username", rows[0]["reason"])
+            self.assertEqual(selected, select_run_lessons(self.problem, "Validate username length before saving"))
+            self.assertEqual(select_run_lessons(self.problem, "timestamps").count("Lesson Learned"), 1)
+            self.assertEqual(select_run_lessons(self.other_problem, "username length"), "")
+            self.assertEqual(select_run_lessons(self.problem, "unrelated"), "")
 
     def test_approval_persists_stable_marker_and_starts_at_zero(self):
         skill = self.approve()

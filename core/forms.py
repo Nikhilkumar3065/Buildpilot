@@ -6,22 +6,31 @@ from .models import (
     TechnicalPlan,
     BugReport,
     WorkspaceAISettings,
+    WorkspaceMember,
 )
 from .run_log import model_pricing
 
 
 class WorkspaceAISettingsForm(forms.ModelForm):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["reviewer"].queryset = WorkspaceMember.objects.filter(
+            workspace_id=self.instance.workspace_id, user__is_active=True,
+        ).exclude(user__email="").select_related("user", "workspace")
+
     class Meta:
         model = WorkspaceAISettings
-        fields = ("max_total_tokens", "max_estimated_cost", "max_tool_calls")
+        fields = ("max_total_tokens", "max_estimated_cost", "max_tool_calls", "reviewer")
         labels = {
             "max_total_tokens": "Maximum total tokens per run",
             "max_estimated_cost": "Maximum estimated cost per run (USD)",
             "max_tool_calls": "Maximum tool calls per run",
+            "reviewer": "PR review recipient",
         }
         help_texts = {
             "max_estimated_cost": "Leave blank to disable the estimated cost limit.",
             "max_tool_calls": "Enter a number from 1 to 20.",
+            "reviewer": "Choose an active workspace member who has an email address.",
         }
 
     def clean_max_estimated_cost(self):
@@ -35,6 +44,20 @@ class ClientForm(forms.ModelForm):
     class Meta:
         model = Client
         fields = ['name', 'email']
+
+
+class ProjectDailyCostForm(forms.ModelForm):
+    class Meta:
+        model = Problem
+        fields = ("daily_cost_limit",)
+        labels = {"daily_cost_limit": "Daily estimated AI cost limit (USD)"}
+        help_texts = {"daily_cost_limit": "Leave blank to disable this project's daily limit."}
+
+    def clean_daily_cost_limit(self):
+        limit = self.cleaned_data["daily_cost_limit"]
+        if limit is not None and not model_pricing():
+            raise forms.ValidationError("Configure both Gemini pricing rates before enabling a cost limit.")
+        return limit
 
 
 class ProblemForm(forms.ModelForm):

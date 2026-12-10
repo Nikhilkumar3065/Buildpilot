@@ -1,16 +1,71 @@
 from .ai_service import AIProviderError, AIQuotaExceeded, MODEL_NAME
-from .run_log import RunLimitReached, changed_paths, observe_run, stage_project_lessons
+from .run_log import (
+    RetryExhausted, RunValidationError, changed_paths, observe_run, record_step, redact_metadata, select_run_lessons,
+)
+import json
+import re
+from time import monotonic
 from uuid import uuid4
 
 from django.db import transaction
 from django.db.models import F
+from django.conf import settings
+from django.core.mail import send_mail
 from django.utils import timezone
 
 from .ai_service import MAX_AI_REQUESTS, MAX_BUILD_REQUESTS, get_ai_response, run_ai_build
 from .ai_tools import TOOLS
-from .github_service import pull_request_number, validate_ai_branch
-from .models import BugReport, Problem, Task
-from .skill_service import get_project_lessons
+from .github_service import pull_request_number, update_pull_request_summary, validate_ai_branch
+from .models import AIRun, AIRunStep, BugReport, Problem, Task, WorkspaceAISettings
+
+
+def notify_reviewer(run, problem, item):
+    """Claim the review notification once for this proposal or rework run."""
+    review = run.steps.filter(outputs__has_key="pr_summary").last()
+    head_sha = review.outputs.get("pr_head_sha") if review else None
+    event = {"pr_url": run.pull_request_url, "pr_head_sha": head_sha}
+    with transaction.atomic():
+        Problem.objects.select_for_update().get(pk=problem.pk, workspace_id=problem.workspace_id)
+        if run.steps.filter(name="Reviewer email").exists():
+            return
+        notification = AIRunStep.objects.create(
+            run=run, actor="system", name="Reviewer email",
+            success=False, outputs=event, error="Notification was claimed. Delivery is unconfirmed.",
+        )
+        already_claimed = head_sha and AIRunStep.objects.filter(
+            run__workspace_id=problem.workspace_id, run__problem_id=problem.pk,
+            name="Reviewer email", outputs=event,
+        ).exclude(pk=notification.pk).exists()
+    if already_claimed:
+        notification.error = "This pull request head already has a reviewer notification record."
+        notification.save(update_fields=["error"])
+        return
+    config = WorkspaceAISettings.objects.filter(
+        workspace_id=problem.workspace_id, reviewer__workspace_id=problem.workspace_id,
+        reviewer__user__is_active=True,
+    ).exclude(reviewer__user__email="").select_related("reviewer__user").first()
+    if not config:
+        notification.error = "Choose a reviewer in AI Settings."
+    elif not settings.EMAIL_HOST or not settings.DEFAULT_FROM_EMAIL:
+        notification.error = "Reviewer SMTP is unavailable."
+    elif not review:
+        notification.error = "The pull request summary is unavailable."
+    elif not isinstance(head_sha, str) or not re.fullmatch(r"[a-f0-9]{40}", head_sha):
+        notification.error = "The pull request head is unavailable."
+    else:
+        try:
+            sent = send_mail(
+                f"BuildPilot review requested: {problem}",
+                f"Project: {problem} (#{problem.pk})\nItem: {item.title}\n\n"
+                f"{review.outputs['pr_summary']}\nRisk: {review.outputs['pr_risk']}\n"
+                f"{run.pull_request_url}\n\nPlease review the pull request in GitHub.",
+                settings.DEFAULT_FROM_EMAIL, [config.reviewer.user.email],
+            )
+        except Exception:
+            sent = 0
+        notification.success = sent == 1
+        notification.error = "" if notification.success else "SMTP did not accept the reviewer notification."
+    notification.save(update_fields=["success", "error"])
 
 
 @transaction.atomic
@@ -167,11 +222,10 @@ def execute_task(problem, task, notify, *, retry_demo=False):
             # 8. LOAD PROJECT LESSONS
             # ==========================================
 
-            project_lessons = get_project_lessons(
-                workspace=workspace,
-                problem=problem
+            project_lessons = select_run_lessons(
+                problem, f"{task.title} {task.description} {task.review_comment}",
+                task_id=task.pk,
             )
-            stage_project_lessons(project_lessons)
 
             if retry_demo:
                 get_ai_response([
@@ -251,13 +305,10 @@ def execute_task(problem, task, notify, *, retry_demo=False):
     The existing pull request will automatically
     include new commits pushed to its branch.
 
-    Return a clear summary of:
-
-    - Human feedback addressed
-    - Improvements implemented
-    - Files modified
-    - Testing limitations
-    - Existing branch name
+    Return only a JSON object with "summary" and "risk" fields, without Markdown fences. Summarize the
+    full proposed change in plain English, including the feedback addressed.
+    Use low risk for minor text or styling, medium for business logic, and
+    high for authentication, security, schema, or sensitive infrastructure.
     """
 
                 user_prompt = f"""
@@ -591,6 +642,20 @@ def execute_task(problem, task, notify, *, retry_demo=False):
             if not paths:
                 raise RuntimeError("GitHub did not confirm any changed file paths.")
 
+            if is_rework:
+                started = monotonic()
+                try:
+                    review = json.loads(result["final_answer"])
+                    head_sha = update_pull_request_summary(
+                        pull_request_url, branch_name, summary=review["summary"], risk=review["risk"],
+                    )
+                except (ValueError, TypeError, KeyError) as error:
+                    raise RunValidationError("Rework requires a valid pull request summary and risk level.") from error
+                record_step("system", "Updated pull request summary", started, outputs={
+                    "pr_summary": redact_metadata(review["summary"]), "pr_risk": review["risk"],
+                    "pr_head_sha": head_sha,
+                })
+
             # ==========================================
             # 15. SAVE RESULTS FOR HUMAN REVIEW
             # ==========================================
@@ -644,6 +709,7 @@ def execute_task(problem, task, notify, *, retry_demo=False):
             run.status = "succeeded"
 
         execution_completed = True
+        notify_reviewer(run, problem, task)
 
     except (Exception, KeyboardInterrupt) as error:
 
@@ -653,7 +719,7 @@ def execute_task(problem, task, notify, *, retry_demo=False):
 
         if isinstance(error, (KeyboardInterrupt, AIQuotaExceeded)):
             raise
-        if isinstance(error, (AIProviderError, RunLimitReached)):
+        if isinstance(error, (AIProviderError, RunValidationError)):
             notify("error", str(error))
         else:
             notify("error", "AI execution failed. Review the Run Log before retrying.")

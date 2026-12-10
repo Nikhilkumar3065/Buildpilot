@@ -201,13 +201,26 @@
             <section class="card stack" aria-label="Run summary">
             <h2>Run {{ run.pk }}</h2>
             <p>{% if run.bug %}Bug: {{ run.bug.title }}{% elif run.task %}Task: {{ run.task.title }}{% endif %}</p>
-            <p>{{ run.run_type }} &middot; {{ run.status }} &middot; {{ run.model }}</p>
+            <p>{{ run.run_type }} &middot; {% if run.status == "needs_human" %}Needs human{% else %}{{ run.status }}{% endif %} &middot; {{ run.model }}</p>
             <p>{{ run.started_at }}{% if run.finished_at %} to {{ run.finished_at }} &middot; {{ run.duration_ms }} ms{% endif %}</p>
             <p>{{ run.summary }}</p>
             {% if run.branch %}<p>Branch <code>{{ run.branch }}</code></p>{% endif %}
             {% if run.pull_request_url %}<p><a href="{{ run.pull_request_url }}">Pull request</a></p>{% endif %}
             <p>{{ run.tool_call_count }} tool calls</p>
             <h3>Project skill context</h3>
+            {% if lesson_selection %}
+                <p>Selected {{ lesson_selected_at|default:lesson_selection.started_at }}</p>
+                <ol>
+                {% for lesson in lesson_selection.outputs.lessons %}
+                    <li>Bug #{{ lesson.bug_id }} &middot; {{ lesson.title }}
+                        <p>{{ lesson.lesson }}</p>
+                        <p>{{ lesson.reason }} &middot; {% if lesson.bug_id in delivered_lesson_ids %}Delivery confirmed{% else %}Delivery unconfirmed{% endif %}</p>
+                    </li>
+                {% empty %}
+                    <li>No relevant approved lessons selected.</li>
+                {% endfor %}
+                </ol>
+            {% endif %}
             {% if lesson_context_delivered %}
                 <p>Project skill context supplied. {{ tracked_lessons|length }} tracked lesson{{ tracked_lessons|length|pluralize }} supplied.</p>
                 {% if tracked_lessons %}
@@ -279,6 +292,12 @@
                 <article class="card stack">
                     <strong>{% if step.actor == 'ai' %}AI{% else %}Native application{% endif %} &middot; {{ step.name }}</strong>
                     {% if step.outputs.attempt %}<p>Attempt {{ step.outputs.attempt }}{% if step.outputs.http_status %} &middot; HTTP {{ step.outputs.http_status }}{% endif %}{% if step.outputs.retry_delay_seconds %} &middot; Retrying in {{ step.outputs.retry_delay_seconds }} s{% endif %}</p>{% endif %}
+                    {% if step.outputs.pr_summary %}<p>{{ step.outputs.pr_summary }} &middot; Risk level {{ step.outputs.pr_risk }}</p>{% endif %}
+                    {% if step.name == "Reviewer email" and step.success %}<p>SMTP accepted the review notification.</p>{% endif %}
+                    {% if step.name == "Bug fix approved" %}
+                        <p>Human approval recorded. Regression CI passed for {{ step.outputs.head_sha }} and GitHub confirmed the merge.</p>
+                        <p>{% if step.outputs.lesson_saved %}Project lesson saved.{% else %}No new project lesson was saved.{% endif %}</p>
+                    {% endif %}
                     <p>{{ step.started_at }} &middot; {{ step.duration_ms }} ms &middot; {% if step.success %}Succeeded{% else %}{{ step.error }}{% endif %}</p>
                     {% if step.inputs %}<p>Inputs {{ step.inputs }}</p>{% endif %}
                     {% if step.outputs %}<p>Outputs {{ step.outputs }}</p>{% endif %}
@@ -288,7 +307,7 @@
             {% for entry in runs %}
                 <article class="card stack">
                     <a href="{% url 'run_detail' problem.id entry.pk %}">View Run {{ entry.pk }}</a>
-                    &middot; {{ entry.run_type }} &middot; {{ entry.status }} &middot; {{ entry.model }}
+                    &middot; {{ entry.run_type }} &middot; {% if entry.status == "needs_human" %}Needs human{% else %}{{ entry.status }}{% endif %} &middot; {{ entry.model }}
                     <p>{% if entry.bug %}{{ entry.bug.title }}{% elif entry.task %}{{ entry.task.title }}{% endif %} &middot; {{ entry.started_at }}{% if entry.finished_at %} &middot; {{ entry.duration_ms }} ms{% endif %}</p>
                     {% if entry.limits %}
                         <p>{{ entry.usage.requests }} AI requests &middot; {{ entry.tool_call_count }} tool calls &middot;

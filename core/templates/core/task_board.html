@@ -1200,9 +1200,18 @@
                                           class="run-ai-form ai-execution-form"
                                           data-loading-message="AI is running the controlled retry demonstration.">
                                         {% csrf_token %}
+                                        <input type="hidden" name="retry_demo" value="exhaustion">
+                                        <button type="submit" class="run-ai-button ai-execution-button">Demonstrate Retry Exhaustion</button>
+                                        <p>Simulates three provider failures using measured backoff.</p>
+                                    </form>
+                                    <form method="post"
+                                          action="{% url 'run_ai_task' problem.id task.id %}"
+                                          class="run-ai-form ai-execution-form"
+                                          data-loading-message="AI is running the controlled retry demonstration.">
+                                        {% csrf_token %}
                                         <input type="hidden" name="retry_demo" value="1">
                                         <button type="submit" class="run-ai-button ai-execution-button">Run AI with Retry Demo</button>
-                                        <p>Sends a short Gemini request after a simulated provider failure. No GitHub changes are made.</p>
+                                        <p>Sends a short Gemini request after one simulated provider failure.</p>
                                     </form>
                                 {% endif %}
 

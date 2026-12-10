@@ -63,6 +63,10 @@ class Problem(models.Model):
         related_name='problems'
     )
     description = models.TextField()
+    daily_cost_limit = models.DecimalField(
+        max_digits=12, decimal_places=6, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.000001"))],
+    )
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):
@@ -403,6 +407,7 @@ class ProjectSkill(models.Model):
 
 class WorkspaceAISettings(models.Model):
     workspace = models.OneToOneField(Workspace, on_delete=models.CASCADE, related_name="ai_settings")
+    reviewer = models.ForeignKey(WorkspaceMember, null=True, blank=True, on_delete=models.SET_NULL)
     max_total_tokens = models.PositiveIntegerField(
         default=250_000, validators=[MinValueValidator(1), MaxValueValidator(10_000_000)],
     )

@@ -1,5 +1,8 @@
 from .ai_service import AIProviderError, AIQuotaExceeded, MAX_PROVIDER_RETRIES, MODEL_NAME
-from .run_log import TOKEN_FIELDS, RunLimitReached, model_pricing, observe_run, stage_project_lessons
+from .run_log import (
+    TOKEN_FIELDS, RunLimitReached, daily_usage, model_pricing, observe_run, record_step, select_run_lessons, utc_day,
+)
+from time import monotonic
 import json
 import markdown
 import bleach
@@ -13,9 +16,9 @@ from django.http import HttpResponse, HttpResponseForbidden
 from django.urls import reverse
 from django.db.models import Avg, Count, Exists, F, Max, OuterRef, Q, Subquery, Sum
 from django.contrib.auth.decorators import login_required
-from .execution import claim_execution, execute_task, ready_tasks
+from .execution import claim_execution, execute_task, notify_reviewer, ready_tasks
 from .skill_service import (
-    approved_project_lessons, get_project_lessons, get_project_skill, lesson_blocks, save_bug_lesson,
+    approved_project_lessons, get_project_skill, lesson_blocks, save_bug_lesson,
 )
 import requests
 from uuid import uuid4
@@ -24,13 +27,16 @@ from .github_service import (
     GITHUB_OWNER,
     GITHUB_REPO,
     PullRequestChangesError,
+    bug_ci_status,
+    changed_regression_tests,
     get_github_headers,
     get_pull_request_changes,
     pull_request_number,
     validate_ai_branch,
 )
 from .forms import (
-    ClientForm, ProblemForm, RequirementForm, TechnicalPlanForm, BugReportForm, WorkspaceAISettingsForm,
+    ClientForm, ProblemForm, ProjectDailyCostForm, RequirementForm, TechnicalPlanForm, BugReportForm,
+    WorkspaceAISettingsForm,
 )
 from .models import (
     Client,
@@ -47,6 +53,7 @@ from .models import (
     ProjectSkill,
     AIRun,
     WorkspaceAISettings,
+    AIRunStep,
 )
 
 from .ai_service import ( get_ai_response,generate_technical_plan,generate_tasks_from_plan,run_ai_bug_fix)
@@ -126,17 +133,38 @@ def ai_settings(request):
         return HttpResponseForbidden("Workspace membership is required.")
 
     current = WorkspaceAISettings.objects.filter(workspace=workspace).first()
+    projects = Problem.objects.filter(workspace=workspace, client__workspace=workspace).select_related("client")
+    project_id = request.POST.get("project") if request.method == "POST" else request.GET.get("project")
+    if project_id and not project_id.isdecimal():
+        return HttpResponseForbidden("Invalid project selection.")
+    project = get_object_or_404(projects, pk=project_id) if project_id else projects.first()
+    edit_project = request.method == "POST" and request.POST.get("action") == "daily_cost"
+    daily_form = None
+    spent = remaining = None
+    unpriced = 0
+    if project:
+        saved_limit = project.daily_cost_limit
+        daily_form = ProjectDailyCostForm(request.POST if edit_project else None, instance=project)
+        if edit_project and project_id and daily_form.is_valid():
+            projects.filter(pk=project.pk).update(daily_cost_limit=daily_form.cleaned_data["daily_cost_limit"])
+            messages.success(request, "Project daily AI cost limit saved.")
+            return redirect(f"{reverse('ai_settings')}?project={project.pk}")
+        spent, unpriced = daily_usage(project, utc_day())
+        if saved_limit is not None:
+            remaining = max(saved_limit - spent, 0)
     form = WorkspaceAISettingsForm(
-        request.POST if request.method == "POST" else None,
+        request.POST if request.method == "POST" and not edit_project else None,
         instance=current or WorkspaceAISettings(workspace=workspace),
     )
-    if request.method == "POST" and form.is_valid():
+    if request.method == "POST" and not edit_project and form.is_valid():
         WorkspaceAISettings.objects.update_or_create(workspace=workspace, defaults=form.cleaned_data)
         messages.success(request, "AI Settings saved.")
         return redirect("ai_settings")
 
     return render(request, "core/ai_settings.html", {
         "workspace": workspace, "form": form, "pricing": model_pricing(),
+        "projects": projects, "project": project, "daily_form": daily_form,
+        "daily_spent": spent, "daily_remaining": remaining, "unpriced_runs": unpriced,
     })
 
 
@@ -863,7 +891,8 @@ def task_board(request, problem_id):
 @require_POST
 def run_ai_task(request, problem_id, task_id):
 
-    retry_demo = request.POST.get("retry_demo") == "1"
+    retry_mode = request.POST.get("retry_demo")
+    retry_demo = "exhaustion" if retry_mode == "exhaustion" else retry_mode == "1"
     if retry_demo and not (settings.BUILDPILOT_RETRY_DEMO and request.user.is_staff):
         return HttpResponseForbidden("Controlled retry demonstration is unavailable.")
 
@@ -943,7 +972,7 @@ def run_ai_task(request, problem_id, task_id):
             lambda level, message: getattr(messages, level)(request, message),
             retry_demo=retry_demo,
         )
-        if retry_demo and executed:
+        if retry_demo == "exhaustion" or (retry_demo and executed):
             return redirect("run_history", problem_id=problem.pk)
     except AIQuotaExceeded as error:
         messages.error(request, str(error))
@@ -1014,10 +1043,18 @@ def review_changes(request, problem_id, item_id, kind):
         back_url = reverse("task_board", args=[problem.pk])
 
     context = {"problem": problem, "item": item, "back_url": back_url}
+    latest_run = AIRun.objects.filter(
+        workspace=workspace, problem=problem, pull_request_url=item.pull_request_url,
+        **({"bug": item} if kind == "bug" else {"task": item}),
+    ).first()
+    if latest_run:
+        context["review_email"] = latest_run.steps.filter(name="Reviewer email").first()
     try:
         context["changes"] = get_pull_request_changes(
             item.pull_request_url, item.ai_branch, allowed_bases=allowed_bases,
         )
+        if kind == "bug":
+            context["bug_ci"] = bug_ci_status(context["changes"])
     except PullRequestChangesError as error:
         context["error"] = str(error)
     return render(request, "core/review_changes.html", context)
@@ -1196,6 +1233,11 @@ def bug_detail(request, problem_id, bug_id):
     except ValueError:
         has_review_changes = False
 
+    test_check = AIRun.objects.filter(
+        workspace=workspace, problem=problem, bug=bug,
+        pull_request_url=bug.pull_request_url,
+    ).order_by("-pk").first() if has_review_changes else None
+
     return render(
         request,
         'core/bug_detail.html',
@@ -1205,6 +1247,7 @@ def bug_detail(request, problem_id, bug_id):
             'bug': bug,
             'task': bug.task,
             'has_review_changes': has_review_changes,
+            'test_check': test_check.steps.filter(name="Regression test changes").first() if test_check else None,
         }
     )
 
@@ -1433,11 +1476,12 @@ def run_ai_bug(request, problem_id, bug_id):
             # LOAD PROJECT SKILL FILE
             # ==========================================
 
-            project_lessons = get_project_lessons(
-                workspace=workspace,
-                problem=problem
+            project_lessons = select_run_lessons(
+                problem,
+                f"{bug.title} {bug.steps_to_reproduce} {bug.expected_behavior} "
+                f"{bug.actual_behavior} {bug.review_comment} {bug.task.title} {bug.task.description}",
+                task_id=bug.task_id, exclude_bug_id=bug.pk,
             )
-            stage_project_lessons(project_lessons)
 
             # ==========================================
             # EXECUTE AI Bug FIX
@@ -1479,6 +1523,21 @@ def run_ai_bug(request, problem_id, bug_id):
                 raise RuntimeError(
                     "AI returned an unexpected base branch."
                 )
+
+            test_check_started = monotonic()
+            test_error = ""
+            test_files = []
+            try:
+                changes = get_pull_request_changes(pull_request_url, branch_name, allowed_bases=(base_branch,))
+                test_files = changed_regression_tests(changes["files"])
+                if not test_files:
+                    test_error = "No qualifying regression test was added or updated in the pull request."
+            except PullRequestChangesError as error:
+                test_error = f"Could not verify regression test changes. {error}"
+            record_step(
+                "system", "Regression test changes", test_check_started,
+                outputs={"test_files": test_files}, error=test_error,
+            )
 
             # ==========================================
             # PREPARE DIAGNOSIS AND CHANGED FILES
@@ -1563,7 +1622,15 @@ def run_ai_bug(request, problem_id, bug_id):
             run.summary = "GitHub accepted a proposed bug fix. Human verification is required."
             run.changed_files = result.get("changed_files", [])
             run.pull_request_url = pull_request_url
-            run.status = "succeeded"
+            if test_error:
+                run.summary = f"Needs human. {test_error}"
+                run.status = "needs_human"
+                messages.warning(request, run.summary)
+            else:
+                run.status = "succeeded"
+
+        if run.status == "succeeded":
+            notify_reviewer(run, problem, bug)
 
     except (Exception, KeyboardInterrupt) as error:
 
@@ -1732,16 +1799,30 @@ def review_bug_fix(request, problem_id, bug_id):
 
     if action == "approve":
 
+        last_proposal = AIRun.objects.filter(
+            workspace=workspace, problem=problem, bug=bug, pull_request_url=bug.pull_request_url,
+        ).order_by("-pk").first()
+        if last_proposal and last_proposal.steps.filter(name="Regression test changes", success=False).exists():
+            messages.error(request, "Send the fix back for a verified regression test before approving.")
+            return redirect("bug_detail", problem_id=problem.id, bug_id=bug.id)
+
         try:
             validate_ai_branch(bug.ai_branch)
             pull_request_number(bug.pull_request_url)
-        except ValueError:
-
-            messages.error(
-                request,
-                "A fix branch and pull request "
-                "are required before approval."
+            evidence = get_pull_request_changes(
+                bug.pull_request_url, bug.ai_branch, allowed_bases=("main", bug.task.ai_branch),
             )
+            if not changed_regression_tests(evidence["files"]):
+                raise PullRequestChangesError("A regression test change is required before approval.")
+            ci = bug_ci_status(evidence)
+            if ci != "Passed":
+                raise PullRequestChangesError(ci)
+            if not evidence["merged"]:
+                raise PullRequestChangesError("A human must merge the passing pull request in GitHub before resolving this bug.")
+        except ValueError:
+            messages.error(request, "A fix branch and pull request are required before approval.")
+        except PullRequestChangesError as error:
+            messages.error(request, str(error))
 
         else:
 
@@ -1752,7 +1833,9 @@ def review_bug_fix(request, problem_id, bug_id):
                     updated = BugReport.objects.filter(
                         id=bug.id,
                         workspace=workspace,
-                        status="needs_human_check"
+                        status="needs_human_check",
+                        ai_branch=bug.ai_branch,
+                        pull_request_url=bug.pull_request_url,
                     ).update(
                         status="resolved",
                         review_comment=review_comment,
@@ -1771,6 +1854,12 @@ def review_bug_fix(request, problem_id, bug_id):
                         bug.refresh_from_db()
 
                         lesson_saved = save_bug_lesson(bug)
+                        if last_proposal:
+                            AIRunStep.objects.create(
+                                run=last_proposal, actor="human", name="Bug fix approved", success=True,
+                                outputs={"head_sha": evidence["head_sha"], "ci_passed": True,
+                                         "merged": True, "lesson_saved": lesson_saved},
+                            )
 
                         if lesson_saved:
 
@@ -2171,6 +2260,8 @@ def run_detail(request, problem_id, run_id):
         for index, row in enumerate(entry["attempts"])
         if row["step"].outputs.get("retry_delay_seconds") or index < len(entry["attempts"]) - 1
     ]
+    lesson_selection = next((step for step in run.steps.all() if step.name == "Project lesson selection"), None)
+    selected_at = lesson_selection.outputs.get("selected_at") if lesson_selection else None
     return render(request, "core/run_log.html", {
         "problem": problem, "run": run,
         "retry_requests": retry_requests,
@@ -2183,6 +2274,9 @@ def run_detail(request, problem_id, run_id):
             for step in run.steps.all()
         ),
         "tracked_lessons": tracked_lessons,
+        "lesson_selection": lesson_selection,
+        "lesson_selected_at": parse_datetime(selected_at) if selected_at else None,
+        "delivered_lesson_ids": {use.origin_bug_id for use in tracked_lessons},
         "metrics": {field: usage.get(field) for field in (*TOKEN_FIELDS, "requests")},
         "estimated_cost": None if usage.get("unpriced_response") else usage.get("estimated_cost"),
     })

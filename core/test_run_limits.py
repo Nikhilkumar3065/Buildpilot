@@ -1,13 +1,16 @@
+from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import call, patch
 
 from django.contrib.auth import get_user_model
+from django.core import mail
 from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .ai_service import AIProviderError, MODEL_NAME, get_ai_response, run_ai_bug_fix, run_ai_build
-from .models import AIRun, BugReport, Client, Problem, Task, TechnicalPlan, Workspace, WorkspaceAISettings, WorkspaceMember
-from .run_log import RunLimitReached, observe_run
+from .execution import notify_reviewer
+from .models import AIRun, AIRunStep, BugReport, Client, Problem, Task, TechnicalPlan, Workspace, WorkspaceAISettings, WorkspaceMember
+from .run_log import RunLimitReached, observe_run, utc_day
 from .test_ai_errors import daily_quota_response, provider_response
 
 
@@ -39,6 +42,113 @@ class RunLimitsTests(TestCase):
 
     def setUp(self):
         self.client.force_login(self.user)
+
+    @patch("core.ai_service.requests.post")
+    def test_daily_limit_records_cost_blocks_provider_and_resets_at_midnight(self, post):
+        path = reverse("ai_settings")
+        payload = {"action": "daily_cost", "project": self.problem.pk, "daily_cost_limit": "0.000056"}
+        self.assertRedirects(self.client.post(path, payload), f"{path}?project={self.problem.pk}")
+        outsider_client = Client.objects.create(workspace=self.other_workspace, name="Outside")
+        outside = Problem.objects.create(workspace=self.other_workspace, client=outsider_client)
+        self.assertEqual(self.client.post(path, {**payload, "project": outside.pk}).status_code, 404)
+        same_workspace = Problem.objects.create(workspace=self.workspace, client=self.problem.client)
+        AIRun.objects.create(
+            workspace=self.workspace, problem=same_workspace, run_type="build", usage={"estimated_cost": "1"},
+        )
+        post.return_value = completion({"content": "ok"})
+        with self.assertRaises(RunLimitReached), observe_run(self.problem, None, "brainstorm", "", MODEL_NAME):
+            get_ai_response([{"role": "user", "content": "Explain this project"}])
+        with self.assertRaises(RunLimitReached), observe_run(self.problem, None, "requirements", "", MODEL_NAME) as run:
+            self.fail("A project already at its daily limit admitted another run.")
+        post.assert_called_once()
+        run = AIRun.objects.get(run_type="requirements")
+        self.assertIn("Daily project cost limit reached", run.limit_reason)
+        self.assertContains(self.client.get(f"{path}?project={self.problem.pk}"), "Daily project cost limit reached")
+        with patch("core.run_log.utc_day", return_value=utc_day() + timedelta(days=1)):
+            with observe_run(self.problem, None, "build", "", MODEL_NAME):
+                pass
+
+    @patch("core.ai_service.sleep")
+    @patch("core.ai_service.requests.post")
+    def test_daily_budget_counts_priced_failed_attempt_and_stops_after_overshoot(self, post, sleep):
+        Problem.objects.filter(pk=self.problem.pk).update(daily_cost_limit="0.000060")
+        post.side_effect = [
+            provider_response(503, body={"usage": {"prompt_tokens": 4, "completion_tokens": 0, "total_tokens": 4}}),
+            completion({"content": "Finished"}),
+        ]
+        with self.assertRaisesRegex(RunLimitReached, "Daily project cost limit reached"), observe_run(
+            self.problem, None, "brainstorm", "", MODEL_NAME,
+        ) as run:
+            get_ai_response([{"role": "user", "content": "Explain this project"}])
+        run.refresh_from_db()
+        self.assertEqual(run.usage["requests"], 2)
+        self.assertEqual(Decimal(run.usage["cost_by_utc_day"][utc_day().isoformat()]), Decimal("0.000064"))
+        sleep.assert_called_once_with(2)
+
+    @patch("core.execution.update_pull_request_summary", return_value="a" * 40)
+    @patch("core.execution.run_ai_build")
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    def test_task_rework_persists_updated_summary_in_run_log(self, build, update):
+        from .tests import successful_build
+
+        item = Task.objects.create(
+            workspace=self.workspace, technical_plan=self.plan, title="Update scope",
+            status="sent_back", review_comment="Reject empty input",
+            ai_branch="ai/task-scope", pull_request_url="https://github.com/demo/output/pull/10",
+        )
+        build.return_value = successful_build(item.ai_branch, "main")
+        build.return_value["final_answer"] = '{"summary":"Reject empty input.","risk":"medium"}'
+        self.client.post(reverse("run_ai_task", args=[self.problem.pk, item.pk]))
+        item.refresh_from_db()
+        self.assertEqual(item.status, "needs_human_check")
+        update.assert_called_once_with(item.pull_request_url, item.ai_branch,
+                                       summary="Reject empty input.", risk="medium")
+        run = AIRun.objects.get(task=item, run_type="rework")
+        page = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
+        self.assertContains(page, "Reject empty input.")
+        self.assertContains(page, "Risk level medium")
+
+    @override_settings(EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+                       EMAIL_HOST="smtp.invalid", DEFAULT_FROM_EMAIL="buildpilot@example.test")
+    def test_reviewer_email_is_workspace_scoped_and_once_per_run(self):
+        self.user.email = "reviewer@example.test"
+        self.user.save(update_fields=["email"])
+        reviewer = WorkspaceMember.objects.get(user=self.user)
+        config = WorkspaceAISettings.objects.create(workspace=self.workspace, reviewer=reviewer)
+        item = Task.objects.create(workspace=self.workspace, technical_plan=self.plan, title="Update validation")
+
+        def proposal(head_sha="a" * 40):
+            run = AIRun.objects.create(
+                workspace=self.workspace, problem=self.problem, task=item, run_type="build",
+                pull_request_url="https://github.com/demo/output/pull/10",
+            )
+            AIRunStep.objects.create(run=run, name="Pull request", success=True,
+                                     outputs={"pr_summary": "Validate empty inputs.", "pr_risk": "medium",
+                                              "pr_head_sha": head_sha})
+            return run
+
+        run = proposal()
+        notify_reviewer(run, self.problem, item)
+        notify_reviewer(run, self.problem, item)
+        duplicate = proposal()
+        notify_reviewer(duplicate, self.problem, item)
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.to, [self.user.email])
+        self.assertIn("BuildPilot review requested", message.subject)
+        for expected in (item.title, "Validate empty inputs.", "medium", run.pull_request_url):
+            self.assertIn(expected, message.body)
+        with patch("core.execution.send_mail", side_effect=OSError):
+            failed = proposal("b" * 40)
+            notify_reviewer(failed, self.problem, item)
+        self.assertFalse(failed.steps.get(name="Reviewer email").success)
+        config.reviewer = WorkspaceMember.objects.create(user=self.user, workspace=self.other_workspace)
+        config.save(update_fields=["reviewer"])
+        unconfigured = proposal("c" * 40)
+        notify_reviewer(unconfigured, self.problem, item)
+        self.assertEqual(unconfigured.steps.get(name="Reviewer email").error, "Choose a reviewer in AI Settings.")
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_settings_validation_and_workspace_isolation(self):
         path = reverse("ai_settings")
@@ -138,7 +248,8 @@ class RunLimitsTests(TestCase):
                 self.assertEqual(post.call_count, attempts)
                 self.assertEqual(sleep.call_args_list, [call(2), call(4)] if attempts == 3 else [])
                 self.assertEqual(run.usage["requests"], attempts)
-                self.assertEqual(list(run.steps.values_list("outputs__attempt", flat=True)), list(range(1, attempts + 1)))
+                attempts_logged = run.steps.filter(name="Gemini completion")
+                self.assertEqual(list(attempts_logged.values_list("outputs__attempt", flat=True)), list(range(1, attempts + 1)))
                 if attempts == 3:
                     detail = self.client.get(reverse("run_detail", args=[self.problem.pk, run.pk]))
                     self.assertEqual(detail.context["retry_count"], 2)

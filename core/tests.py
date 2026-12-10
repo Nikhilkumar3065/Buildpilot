@@ -875,16 +875,28 @@ class WorkspaceSecurityTests(TestCase):
     @patch("core.github_service.GITHUB_OWNER", "demo")
     @patch("core.github_service.GITHUB_REPO", "output")
     @patch("core.views.get_bug_base_branch", return_value="main")
+    @patch("core.views.bug_ci_status", return_value="Passed")
+    @patch("core.views.get_pull_request_changes")
     @patch("core.ai_service.get_ai_response")
     @patch("core.ai_service.run_ai_build")
-    def test_bug_fix_review_and_project_learning(self, build, summary, base_branch):
+    def test_bug_fix_review_and_project_learning(self, build, summary, changes, ci, base_branch):
         from .models import AIRun, BugReport
-        from .skill_service import get_project_lessons, get_project_skill
+        from .skill_service import get_project_lessons, save_bug_lesson
 
         old_lesson = "Check scope before changing a requirement."
-        skill = get_project_skill(self.workspace_a, self.problem_a)
-        skill.content = old_lesson
-        skill.save(update_fields=["content"])
+        historical = BugReport.objects.create(
+            workspace=self.workspace_a, task=self.task_a, title="Scope validation",
+            status="resolved", lesson=old_lesson,
+        )
+        save_bug_lesson(historical)
+        regression_test = {
+            "filename": "core/test_scope.py", "status": "modified", "patch": "+    self.assertTrue(in_scope)",
+        }
+        changes.side_effect = [
+            {"files": []}, {"files": [regression_test]},
+            {"files": [regression_test], "head_sha": "a" * 40, "merged": False},
+            {"files": [regression_test], "head_sha": "a" * 40, "merged": True},
+        ]
         self.task_a.ai_branch = "ai/task-existing"
         self.task_a.pull_request_url = "https://github.com/demo/output/pull/7"
         self.task_a.save(update_fields=["ai_branch", "pull_request_url"])
@@ -906,25 +918,36 @@ class WorkspaceSecurityTests(TestCase):
         self.assertIn(old_lesson, str(build.call_args.kwargs["messages"]))
         run = AIRun.objects.get(bug=bug)
         self.assertFalse(run.used_lessons)  # The mocked build does not contact the provider.
+        self.assertEqual(run.status, "needs_human")
+        self.assertIn("No qualifying regression test", run.summary)
         self.assertEqual(run.changed_files, ["app.py"])
         detail = self.browser.get(reverse("bug_detail", args=[self.problem_a.pk, bug.pk]))
         for evidence in (
             "The matching rule was incomplete.", "app.py", bug.ai_branch,
-            bug.pull_request_url, "Test matching rules.", "Approve Fix", "Send Back",
+            bug.pull_request_url, "Test matching rules.", "Needs human", "Send Back",
         ):
             self.assertContains(detail, evidence)
         self.assertEqual(self.browser_b.post(review_url, {"action": "approve"}).status_code, 404)
         status_url = reverse("update_bug_status", args=[self.problem_a.pk, bug.pk])
         self.browser.post(status_url, {"action": "resolved"})
+        self.browser.post(review_url, {"action": "approve"})
         bug.refresh_from_db()
         self.assertEqual(bug.status, "needs_human_check")
         self.browser.post(review_url, {"action": "send_back", "review_comment": "Handle empty input."})
         bug.refresh_from_db()
         self.assertEqual(bug.status, "sent_back")
         self.browser.post(run_url)
+        detail = self.browser.get(reverse("bug_detail", args=[self.problem_a.pk, bug.pk]))
+        self.assertContains(detail, "core/test_scope.py")
+        self.browser.post(review_url, {"action": "approve"})
+        bug.refresh_from_db()
+        self.assertEqual(bug.status, "needs_human_check")
         self.browser.post(review_url, {"action": "approve"})
         bug.refresh_from_db()
         self.assertEqual(bug.status, "resolved")
+        approval = AIRun.objects.filter(bug=bug).latest("pk").steps.get(name="Bug fix approved")
+        self.assertTrue(approval.outputs["ci_passed"])
+        self.assertTrue(approval.outputs["lesson_saved"])
         self.assertIn("Test matching rules.", get_project_lessons(self.workspace_a, self.problem_a))
 
         self.task_a.status = "ready_ai"
@@ -958,6 +981,42 @@ def successful_build(branch, base):
 
 
 class ConcurrentClaimsTests(TransactionTestCase):
+    def test_daily_budget_serializes_provider_admission_on_postgresql(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        from django.db import connection
+        from .ai_service import MODEL_NAME, get_ai_response
+        from .run_log import RunLimitReached, observe_run
+        from .test_run_limits import completion
+
+        if not connection.features.has_select_for_update:
+            self.skipTest("Project row lock concurrency requires PostgreSQL.")
+        workspace = Workspace.objects.create(name="Concurrent budget")
+        client = ClientModel.objects.create(workspace=workspace, name="Client")
+        problem = Problem.objects.create(workspace=workspace, client=client, daily_cost_limit="0.000056")
+        start = Barrier(2)
+
+        def attempt(_):
+            try:
+                start.wait(timeout=10)
+                with observe_run(problem, None, "brainstorm", "", MODEL_NAME):
+                    get_ai_response([{"role": "user", "content": "Explain project requirements."}])
+            except RunLimitReached as error:
+                return str(error)
+            finally:
+                connection.close()
+
+        from django.test import override_settings
+        with (
+            override_settings(GEMINI_INPUT_USD_PER_MILLION="2", GEMINI_OUTPUT_USD_PER_MILLION="4"),
+            patch("core.ai_service.GEMINI_API_KEY", "fixture-key"),
+            patch("core.ai_service.requests.post", return_value=completion({"content": "Ready"})) as post,
+            ThreadPoolExecutor(max_workers=2) as pool,
+        ):
+            reasons = list(pool.map(attempt, range(2)))
+            post.assert_called_once()
+        self.assertTrue(all("Daily project cost limit reached" in reason for reason in reasons))
+
     def test_only_one_thread_can_claim_a_project(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Barrier

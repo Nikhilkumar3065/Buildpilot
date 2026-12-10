@@ -386,6 +386,10 @@ Controlled Python functions execute the requested GitHub operations.
 
 ### 7.12 GitHub Integration
 
+AI pull requests require a short plain-English summary and a validated risk level of low, medium, or high. Both are included in the GitHub description, the changes review, and the Run Log. Task rework updates the existing pull request description.
+
+Select an active workspace reviewer with an email address in AI Settings. Set a member's account email in Django admin if it is missing. BuildPilot requests human review once per review-ready PR head and records SMTP acceptance or failure in the Run Log and changes review. Set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `EMAIL_USE_TLS`, and `DEFAULT_FROM_EMAIL` in the local environment and on Vercel. The default port is 587 with STARTTLS.
+
 BuildPilot integrates with GitHub through the GitHub REST API.
 
 Supported operations include:
@@ -463,6 +467,10 @@ A bug report contains:
 Bug reports are maintained separately from development tasks.
 
 ### 7.16 AI Bug Fixing
+
+BuildPilot checks the GitHub pull request diff for an added or updated Python regression test. A fix without a verified test change is flagged **Needs human** for corrective rework. GitHub CI results require a separate review.
+
+Install the trusted `.github/workflows/buildpilot-regression.yml` workflow in the **demo output repository**. Its pull-request run must report a successful **Regression tests** job containing a successful **Run regression tests** step for the PR head. The GitHub integration needs read access to Actions. Review and merge the passing PR in GitHub, then choose **Approve Fix** in BuildPilot to resolve the bug and save its lesson. The Run Log records the verified head, merge, and lesson outcome.
 
 BuildPilot allows AI to analyze and implement bug fixes.
 
@@ -583,6 +591,8 @@ Continuous timer execution requires a running worker process. The management com
 
 ### 7.20 AI Usage and Execution Limits
 
+**Daily project cost limit.** In AI Settings, select a project to set its cumulative estimated USD limit and see the amount used and remaining. Priced Gemini responses, including failed attempts with reported usage, count once on the reporting day in UTC. Earlier priced totals use the run's start day. Costs without usage or pricing data are unavailable. New runs resume after the 00:00 UTC reset.
+
 Workspace AI Settings provides configurable token, estimated USD cost, and tool-call limits.
 
 | Configuration | Purpose |
@@ -622,6 +632,8 @@ Missing or truncated patches are handled explicitly.
 Human approval updates BuildPilot workflow state; merging a GitHub pull request remains a separate action.
 
 ### 7.22 Automatic Retry and Attempt Logging
+
+Enable `BUILDPILOT_RETRY_DEMO=true` for staff to use **Demonstrate Retry Exhaustion** on a Ready for AI task. Three simulated HTTP 503 responses exercise the two configured retries with measured waits of about two and four seconds, including the final stop reason in the Run Log.
 
 Transient provider failures are retried up to two times after the initial attempt, with bounded delays and attempt-level Run Log entries.
 
@@ -667,6 +679,8 @@ The average includes recorded build and rework durations for completed tasks and
 Historical records without timing data are not assigned invented durations.
 
 ### 7.24 Project Lesson Usage Tracking
+
+Before an AI request, BuildPilot ranks up to three approved project lessons using shared terms in the run context and lessons, with a fallback for lessons from the same task. Run Logs show the ranking, selection reasons, and confirmed delivery after a usable Gemini response.
 
 Approved bug lessons are stored in the PostgreSQL-backed project skill file and can be exported as `SKILL.md`.
 

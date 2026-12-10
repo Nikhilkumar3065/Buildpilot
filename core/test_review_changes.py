@@ -6,7 +6,10 @@ from django.contrib.auth import get_user_model
 from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
-from .github_service import PullRequestChangesError, get_pull_request_changes
+from .github_service import (
+    PullRequestChangesError, bug_ci_status, changed_regression_tests, get_pull_request_changes,
+    open_pull_request, update_pull_request_summary,
+)
 from .models import BugReport, Client, Problem, Task, TechnicalPlan, Workspace, WorkspaceMember
 
 
@@ -35,6 +38,65 @@ def changed_file(**values):
         "filename": "src/example.py", "status": "modified", "additions": 1, "deletions": 1,
         "changes": 2, "patch": "@@ -1 +1 @@\n-old value\n+new value", **values,
     }
+
+
+class PullRequestEvidenceTests(SimpleTestCase):
+    @patch("core.github_service.get_github_headers", return_value={})
+    @patch("core.github_service._read_pr_json")
+    def test_regression_ci_requires_the_current_head_and_a_successful_test_step(self, read, headers):
+        head = "a" * 40
+        changes = {"head_sha": head, "branch": BUG_BRANCH}
+        workflow_run = {
+            "id": 7, "run_attempt": 1, "head_sha": "b" * 40, "head_branch": BUG_BRANCH,
+            "event": "pull_request", "status": "completed", "conclusion": "success",
+        }
+        read.return_value = ({"workflow_runs": [workflow_run]}, False)
+        self.assertIn("No regression workflow result", bug_ci_status(changes))
+        workflow_run["head_sha"] = head
+        for conclusion in ("skipped", "failure", None, "success"):
+            with self.subTest(conclusion=conclusion):
+                read.side_effect = [(read.return_value[0], False), ({
+                    "jobs": [{"name": "Regression tests", "conclusion": "success", "steps": [
+                        {"name": "Run regression tests", "conclusion": conclusion},
+                    ]}],
+                }, False)]
+                self.assertEqual(bug_ci_status(changes) == "Passed", conclusion == "success")
+
+    @patch("core.github_service.GITHUB_OWNER", "demo")
+    @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.github_service.get_github_headers", return_value={})
+    @patch("core.github_service._read_pr_json")
+    @patch("core.github_service.requests.patch")
+    def test_rework_updates_the_saved_open_pull_request_body(self, update, read, headers):
+        read.return_value = ({**metadata(), "state": "open"}, False)
+        update.return_value.status_code = 200
+        update_pull_request_summary(PR_URL, TASK_BRANCH, summary="Update validation.", risk="medium")
+        self.assertIn("/repos/demo/output/pulls/7", update.call_args.args[0])
+        self.assertIn("Update validation.", update.call_args.kwargs["json"]["body"])
+        self.assertIn("Risk level:** medium", update.call_args.kwargs["json"]["body"])
+
+    @patch("core.github_service.get_github_headers", return_value={})
+    @patch("core.github_service.requests.post")
+    def test_summary_and_risk_are_validated_and_sent_to_github(self, post, headers):
+        for summary, risk in (("", "low"), ("Fix a boundary check.", "critical"), (None, "medium")):
+            with self.subTest(summary=summary, risk=risk), self.assertRaises(ValueError):
+                open_pull_request(TASK_BRANCH, "Fix scope", "", summary=summary, risk=risk)
+        post.assert_not_called()
+        open_pull_request(TASK_BRANCH, "Fix scope", "Test coverage added.", summary="Fix a boundary check.", risk="medium")
+        body = post.call_args.kwargs["json"]["body"]
+        self.assertIn("Fix a boundary check.", body)
+        self.assertIn("Risk level:** medium", body)
+
+    def test_only_added_or_updated_nonempty_python_tests_qualify(self):
+        files = [
+            {"filename": "core/tests.py", "status": "modified", "patch": "+    self.assertTrue(valid)"},
+            {"filename": "tests/test_scope.py", "status": "added", "patch": "+def test_scope():"},
+            {"filename": "tests/test_removed.py", "status": "removed", "patch": "-def test_scope():"},
+            {"filename": "tests/test_renamed.py", "status": "renamed", "patch": "+def test_scope():"},
+            {"filename": "tests/test_empty.py", "status": "added", "patch": "+\n+# comments only"},
+            {"filename": "docs/test_scope.md", "status": "added", "patch": "+Regression test notes."},
+        ]
+        self.assertEqual(changed_regression_tests(files), ["core/tests.py", "tests/test_scope.py"])
 
 
 @patch("core.github_service.GITHUB_TOKEN", "fixture-token")
@@ -141,12 +203,13 @@ class ChangesViewTests(TestCase):
 
     def test_task_view_escapes_diff_and_preserves_review_controls(self, get):
         get.side_effect = [
-            response(metadata()),
+            response({**metadata(), "body": "## Summary\nReject blank input.\n\n**Risk level:** medium\n\nDetails"}),
             response([changed_file(filename="<img src=x>", patch="-old\n+<script>alert(1)</script>")]),
         ]
         page = self.client.get(self.task_url)
         for fragment in (
             "Demo project", "Demo task", "Pull request #7", "1 added line", "1 deleted line",
+            "Reject blank input.", "Risk level", "medium",
             'class="added"', 'class="removed"', "&lt;img src=x&gt;", "&lt;script&gt;",
         ):
             self.assertContains(page, fragment)
@@ -158,13 +221,25 @@ class ChangesViewTests(TestCase):
             self.assertContains(board, fragment)
 
     def test_bug_view_accepts_existing_task_base_and_shows_missing_patch(self, get):
+        bug_pr = metadata(branch=BUG_BRANCH, base=TASK_BRANCH)
+        bug_pr["head"]["sha"] = "a" * 40
+        workflow = {
+            "id": 7, "run_attempt": 1, "head_sha": "a" * 40, "head_branch": BUG_BRANCH,
+            "event": "pull_request", "status": "completed", "conclusion": "success",
+        }
         get.side_effect = [
-            response(metadata(branch=BUG_BRANCH, base=TASK_BRANCH)),
+            response(bug_pr),
             response([changed_file(filename="binary.dat", patch=None)]),
+            response({"workflow_runs": [workflow]}),
+            response({"jobs": [{"name": "Regression tests", "conclusion": "success", "steps": [
+                {"name": "Run regression tests", "conclusion": "success"},
+            ]}]}),
         ]
         page = self.client.get(self.bug_url)
         for fragment in ("Demo bug", BUG_BRANCH, TASK_BRANCH, "binary.dat", "did not provide a text diff"):
             self.assertContains(page, fragment)
+        self.assertContains(page, "Regression CI &middot; Passed")
+        self.assertContains(page, "Awaiting GitHub merge")
         detail = self.client.get(reverse("bug_detail", args=[self.problem.pk, self.bug.pk]))
         self.assertContains(detail, self.bug_url)
         self.assertContains(detail, "Approve Fix")

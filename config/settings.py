@@ -19,6 +19,13 @@ load_dotenv()
 GEMINI_INPUT_USD_PER_MILLION = os.getenv("GEMINI_INPUT_USD_PER_MILLION")
 GEMINI_OUTPUT_USD_PER_MILLION = os.getenv("GEMINI_OUTPUT_USD_PER_MILLION")
 BUILDPILOT_RETRY_DEMO = os.getenv("BUILDPILOT_RETRY_DEMO", "false").lower() == "true"
+EMAIL_HOST = os.getenv("EMAIL_HOST", "")
+EMAIL_PORT = int(os.getenv("EMAIL_PORT", "587"))
+EMAIL_HOST_USER = os.getenv("EMAIL_HOST_USER", "")
+EMAIL_HOST_PASSWORD = os.getenv("EMAIL_HOST_PASSWORD", "")
+EMAIL_USE_TLS = os.getenv("EMAIL_USE_TLS", "true").lower() == "true"
+DEFAULT_FROM_EMAIL = os.getenv("DEFAULT_FROM_EMAIL", "")
+EMAIL_TIMEOUT = 10
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 

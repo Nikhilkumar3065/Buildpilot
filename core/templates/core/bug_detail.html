@@ -1254,6 +1254,14 @@
                             <div class="notice notice-warning">
 
                                 <strong>Human Review Required</strong>
+                                {% if test_check %}
+                                    {% if test_check.success %}
+                                        <p>Regression test changes found. Review CI results on GitHub.</p>
+                                        <ul>{% for file in test_check.outputs.test_files %}<li>{{ file }}</li>{% endfor %}</ul>
+                                    {% else %}
+                                        <p role="alert">Needs human. {{ test_check.error }}</p>
+                                    {% endif %}
+                                {% endif %}
 
                                 <p style="margin-top: 8px;">
 
@@ -1336,7 +1344,7 @@
                                             name="action"
                                             value="approve"
                                             class="btn btn-success"
-                                            {% if not bug.ai_branch or not bug.pull_request_url %}disabled{% endif %}>
+                                            {% if not bug.ai_branch or not bug.pull_request_url or test_check and not test_check.success %}disabled{% endif %}>
 
                                         Approve Fix
 
@@ -1358,9 +1366,7 @@
                             <p class="review-help"
                                style="margin-top: 15px; margin-bottom: 0;">
 
-                                Approval updates the bug status in
-                                BuildPilot. It does not automatically
-                                merge the GitHub pull request.
+                                Review and merge the passing pull request on GitHub, then approve the fix here to resolve the bug and save its lesson.
 
                             </p>
 

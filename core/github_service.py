@@ -1,6 +1,7 @@
 from urllib.parse import urlsplit
 import os
 import base64
+import re
 import requests
 from urllib.parse import quote
 from dotenv import load_dotenv
@@ -69,6 +70,10 @@ def validate_ai_branch(branch_name):
 
 def validate_file_path(file_path):
     if not isinstance(file_path, str) or not file_path:
+        raise ValueError("Invalid file path.")
+    if file_path.startswith("/") or "\\" in file_path or any(
+        part in ("", ".", "..") for part in file_path.split("/")
+    ):
         raise ValueError("Invalid file path.")
 
 
@@ -173,6 +178,11 @@ def get_pull_request_changes(url, branch, *, allowed_bases=("main",)):
 
     reported_files = metadata.get("changed_files")
     truncated = more or oversized_page or (type(reported_files) is int and reported_files > len(files))
+    body = metadata.get("body")
+    structured = re.match(
+        r"\A## Summary\n([^\n]{1,600})\n\n\*\*Risk level:\*\* (low|medium|high)\n",
+        body if isinstance(body, str) else "",
+    )
     return {
         "number": number, "branch": branch, "base": base["ref"],
         "url": f"https://github.com/{repo_path}/pull/{number}",
@@ -180,22 +190,79 @@ def get_pull_request_changes(url, branch, *, allowed_bases=("main",)):
         "additions": sum(file["additions"] for file in files),
         "deletions": sum(file["deletions"] for file in files),
         "truncated": truncated,
+        "summary": structured[1] if structured else "",
+        "risk": structured[2] if structured else "",
+        "head_sha": head.get("sha"),
+        "merged": metadata.get("merged") is True,
     }
 
-    if (
-        file_path.startswith("/")
-        or "\\" in file_path
-        or any(
-            part in ("", ".", "..")
-            for part in file_path.split("/")
+
+def bug_ci_status(changes):
+    sha = changes.get("head_sha")
+    if not isinstance(sha, str) or not re.fullmatch(r"[a-f0-9]{40}", sha):
+        return "Current pull request head is unavailable."
+    root = f"{GITHUB_API_URL}/repos/{GITHUB_OWNER}/{GITHUB_REPO}/actions"
+    try:
+        headers = get_github_headers()
+        runs, _ = _read_pr_json(
+            f"{root}/workflows/buildpilot-regression.yml/runs", headers,
+            {"head_sha": sha, "event": "pull_request", "per_page": 20},
         )
-    ):
-        raise ValueError("Invalid file path.")
+        workflow_run = next(
+            (run for run in runs.get("workflow_runs", [])
+             if run.get("head_sha") == sha and run.get("event") == "pull_request"
+             and (run.get("head_branch") == changes["branch"])
+             and type(run.get("id")) is int and type(run.get("run_attempt")) is int),
+            None,
+        )
+        if not workflow_run:
+            return "No regression workflow result for the current head."
+        if workflow_run.get("status") != "completed":
+            return "Regression workflow pending for the current head."
+        if workflow_run.get("conclusion") != "success":
+            return "Regression workflow completed without a passing result for the current head."
+        jobs, _ = _read_pr_json(
+            f"{root}/runs/{workflow_run['id']}/attempts/{workflow_run['run_attempt']}/jobs", headers,
+        )
+    except (PullRequestChangesError, ValueError, AttributeError, TypeError):
+        return "GitHub regression test results are unavailable."
+    if not isinstance(jobs, dict) or not isinstance(jobs.get("jobs"), list):
+        return "GitHub regression test results are unavailable."
+    for job in jobs["jobs"]:
+        if job.get("name") == "Regression tests" and job.get("conclusion") == "success":
+            if any(step.get("name") == "Run regression tests" and step.get("conclusion") == "success"
+                   for step in job.get("steps", [])):
+                return "Passed"
+    return "The regression test step did not pass for the current head."
 
 
 # ==========================================
 # GET REPOSITORY INFORMATION
 # ==========================================
+
+def changed_regression_tests(files):
+    """Find Django/Python test modules with executable additions in a PR diff."""
+    test_statement = re.compile(r"\b(?:def\s+test_\w+|assert\s|self\.assert\w+\s*\(|pytest\.raises\s*\()")
+    tests = []
+    for file in files:
+        name = file["filename"]
+        module = name.rsplit("/", 1)[-1]
+        if file["status"] not in {"added", "modified"} or not module.endswith(".py"):
+            continue
+        if module != "tests.py" and not module.startswith(("test_", "tests_")) and not module.endswith("_test.py"):
+            continue
+        for hunk in re.split(r"^@@.*@@.*$", file.get("patch") or "", flags=re.MULTILINE):
+            additions = [line[1:].strip() for line in hunk.splitlines() if line.startswith("+")]
+            additions = [line for line in additions if line and not line.startswith(("#", '"', "'"))]
+            context = [line[1:].strip() for line in hunk.splitlines() if line.startswith(" ")]
+            if additions and any(
+                test_statement.search(line) for line in [*additions, *context]
+                if not line.startswith(("#", '"', "'"))
+            ):
+                tests.append(name)
+                break
+    return tests
+
 
 def get_repository_info():
     if not GITHUB_OWNER or not GITHUB_REPO:
@@ -478,6 +545,8 @@ def commit_and_push(
 
     validate_ai_branch(branch_name)
     validate_file_path(file_path)
+    if file_path.casefold().startswith(".github/workflows/"):
+        raise ValueError("AI commits cannot change GitHub Actions workflows.")
 
     if not isinstance(content, str):
         raise ValueError("File content must be text.")
@@ -556,11 +625,48 @@ def commit_and_push(
 # OPEN PULL REQUEST
 # ==========================================
 
+def review_body(summary, risk, details=""):
+    if not isinstance(summary, str) or not 0 < len(summary.strip()) <= 600 or len(summary.strip().splitlines()) != 1:
+        raise ValueError("A plain-English pull request summary of 1 to 600 characters is required.")
+    if not isinstance(risk, str) or risk not in ("low", "medium", "high"):
+        raise ValueError("Pull request risk must be low, medium, or high.")
+    if not isinstance(details, str):
+        raise ValueError("Pull request details must be text.")
+    return f"## Summary\n{summary.strip()}\n\n**Risk level:** {risk}\n\n{details}"
+
+
+def update_pull_request_summary(url, branch, *, summary, risk):
+    body = review_body(summary, risk)
+    number = pull_request_number(url)
+    validate_ai_branch(branch)
+    endpoint = f"{GITHUB_API_URL}/repos/{GITHUB_OWNER}/{GITHUB_REPO}/pulls/{number}"
+    headers = get_github_headers()
+    pr, _ = _read_pr_json(endpoint, headers)
+    if (
+        pr.get("state") != "open" or pr.get("number") != number
+        or (pr.get("head") or {}).get("ref") != branch
+        or (pr.get("base") or {}).get("ref") != "main"
+        or ((pr.get("head") or {}).get("repo") or {}).get("full_name", "").casefold()
+        != f"{GITHUB_OWNER}/{GITHUB_REPO}".casefold()
+    ):
+        raise PullRequestChangesError("The existing open pull request does not match this task.")
+    try:
+        response = requests.patch(endpoint, headers=headers, json={"body": body}, timeout=10, allow_redirects=False)
+    except requests.RequestException:
+        raise PullRequestChangesError("BuildPilot could not update the pull request summary.") from None
+    if response.status_code != 200:
+        raise PullRequestChangesError("GitHub could not update the pull request summary.")
+    return (pr.get("head") or {}).get("sha")
+
+
 def open_pull_request(
     branch_name,
     title,
     body,
-    base_branch="main"
+    base_branch="main",
+    *,
+    summary,
+    risk,
 ):
 
     validate_ai_branch(branch_name)
@@ -578,6 +684,7 @@ def open_pull_request(
             "Pull request title is required."
         )
 
+    body = review_body(summary, risk, body)
     headers = get_github_headers()
 
     url = (

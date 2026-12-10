@@ -86,6 +86,18 @@
                 <p>AI branch <code>{{ changes.branch }}</code> &middot; Base <code>{{ changes.base }}</code></p>
                 <p>{{ changes.file_count }} changed file{{ changes.file_count|pluralize }} &middot; {{ changes.additions }} added line{{ changes.additions|pluralize }} &middot; {{ changes.deletions }} deleted line{{ changes.deletions|pluralize }}</p>
                 <p><a href="{{ changes.url }}" target="_blank" rel="noopener noreferrer">Open pull request on GitHub</a></p>
+                {% if changes.summary %}
+                    <p><strong>AI summary</strong> {{ changes.summary }}</p>
+                    <p><strong>Risk level</strong> {{ changes.risk }}</p>
+                {% endif %}
+                {% if review_email %}
+                    <p>Reviewer email &middot; {% if review_email.success %}Accepted by SMTP{% else %}{{ review_email.error }}{% endif %}</p>
+                {% endif %}
+                {% if bug_ci %}
+                    <p>Regression CI &middot; {{ bug_ci }}</p>
+                    {% if changes.head_sha %}<p>PR head <code>{{ changes.head_sha }}</code></p>{% endif %}
+                    <p>Merge status &middot; {% if changes.merged %}Merged{% else %}Awaiting GitHub merge{% endif %}</p>
+                {% endif %}
                 {% if changes.truncated %}
                     <p class="notice">File list truncated. Showing {{ changes.files|length }} files. Line totals cover the files shown.</p>
                 {% endif %}
