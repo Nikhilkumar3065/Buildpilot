@@ -55,15 +55,22 @@ def validate_ai_branch(branch_name):
             "AI operations are allowed only on ai/ branches."
         )
 
+    validate_git_branch(branch_name)
+
+
+def validate_git_branch(branch_name):
     if (
-        len(branch_name) > 240
+        not isinstance(branch_name, str)
+        or not branch_name
+        or len(branch_name) > 240
         or branch_name.endswith("/")
         or branch_name.endswith(".")
         or "//" in branch_name
-        or ".." in branch_name.split("/")
-        or any(char in branch_name for char in " ~^:?*[\\")
-        or branch_name.startswith("/")
-        or branch_name.endswith(".lock")
+        or ".." in branch_name
+        or "@{" in branch_name
+        or branch_name == "@"
+        or any(char in " ~^:?*[\\" or ord(char) < 32 or ord(char) == 127 for char in branch_name)
+        or any(not part or part.startswith(".") or part.endswith(".lock") for part in branch_name.split("/"))
     ):
         raise ValueError("Invalid branch name.")
 
@@ -294,14 +301,16 @@ def get_repository_info():
 # LIST REPOSITORY FILES
 # ==========================================
 
-def list_files(branch="main", directory=""):
+def list_files(branch="main", directory="", *, base_branch="main"):
 
     if not GITHUB_OWNER or not GITHUB_REPO:
         raise ValueError(
             "GitHub repository configuration is missing."
         )
 
-    if branch != "main":
+    if branch == base_branch:
+        validate_git_branch(branch)
+    else:
         validate_ai_branch(branch)
 
     if not isinstance(directory, str):
@@ -420,11 +429,13 @@ def list_files(branch="main", directory=""):
 # READ REPOSITORY FILE
 # ==========================================
 
-def read_file(file_path, branch="main"):
+def read_file(file_path, branch="main", *, base_branch="main"):
 
     validate_file_path(file_path)
 
-    if branch != "main":
+    if branch == base_branch:
+        validate_git_branch(branch)
+    else:
         validate_ai_branch(branch)
 
     encoded_path = quote(file_path, safe="/")
@@ -475,8 +486,7 @@ def create_branch(branch_name, base_branch="main"):
 
     validate_ai_branch(branch_name)
 
-    if base_branch != "main":
-        validate_ai_branch(base_branch)
+    validate_git_branch(base_branch)
 
     if branch_name == base_branch:
         raise ValueError(
@@ -671,8 +681,7 @@ def open_pull_request(
 
     validate_ai_branch(branch_name)
 
-    if base_branch != "main":
-        validate_ai_branch(base_branch)
+    validate_git_branch(base_branch)
 
     if branch_name == base_branch:
         raise ValueError(

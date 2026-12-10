@@ -874,12 +874,12 @@ class WorkspaceSecurityTests(TestCase):
 
     @patch("core.github_service.GITHUB_OWNER", "demo")
     @patch("core.github_service.GITHUB_REPO", "output")
-    @patch("core.views.get_bug_base_branch", return_value="main")
+    @patch("core.views.get_repository_info")
     @patch("core.views.bug_ci_status", return_value="Passed")
     @patch("core.views.get_pull_request_changes")
     @patch("core.ai_service.get_ai_response")
     @patch("core.ai_service.run_ai_build")
-    def test_bug_fix_review_and_project_learning(self, build, summary, changes, ci, base_branch):
+    def test_bug_fix_review_and_project_learning(self, build, summary, changes, ci, repository):
         from .models import AIRun, BugReport
         from .skill_service import get_project_lessons, save_bug_lesson
 
@@ -899,14 +899,20 @@ class WorkspaceSecurityTests(TestCase):
         ]
         self.task_a.ai_branch = "ai/task-existing"
         self.task_a.pull_request_url = "https://github.com/demo/output/pull/7"
-        self.task_a.save(update_fields=["ai_branch", "pull_request_url"])
+        self.task_a.status = "done"
+        self.task_a.save(update_fields=["ai_branch", "pull_request_url", "status"])
+        repository.side_effect = [{"default_branch": "main"}, {"default_branch": "release/current"}]
         bug = BugReport.objects.create(
             workspace=self.workspace_a, task=self.task_a, title="Example",
             status="ready_ai", actual_behavior="A request was misclassified.",
         )
-        build.side_effect = lambda **args: successful_build(
-            args["required_branch"], args["base_branch"],
-        )
+        def proposed_fix(**args):
+            result = successful_build(args["required_branch"], args["base_branch"])
+            if args["base_branch"] == "release/current":
+                result["tool_results"][-1]["result"]["html_url"] = "https://github.com/demo/output/pull/21"
+            return result
+
+        build.side_effect = proposed_fix
         summary.return_value = '{"diagnosis":"The matching rule was incomplete.","lesson":"Test matching rules."}'
         run_url = reverse("run_ai_bug", args=[self.problem_a.pk, bug.pk])
         review_url = reverse("review_bug_fix", args=[self.problem_a.pk, bug.pk])
@@ -915,7 +921,10 @@ class WorkspaceSecurityTests(TestCase):
         self.browser.post(run_url)
         bug.refresh_from_db()
         self.assertEqual(bug.status, "needs_human_check")
+        self.assertEqual(build.call_args.kwargs["base_branch"], "main")
+        self.assertIn("Authorized Base Branch: main", str(build.call_args.kwargs["messages"]))
         self.assertIn(old_lesson, str(build.call_args.kwargs["messages"]))
+        original_fix_branch, original_fix_pr = bug.ai_branch, bug.pull_request_url
         run = AIRun.objects.get(bug=bug)
         self.assertFalse(run.used_lessons)  # The mocked build does not contact the provider.
         self.assertEqual(run.status, "needs_human")
@@ -937,6 +946,13 @@ class WorkspaceSecurityTests(TestCase):
         bug.refresh_from_db()
         self.assertEqual(bug.status, "sent_back")
         self.browser.post(run_url)
+        bug.refresh_from_db()
+        self.assertNotEqual(bug.ai_branch, original_fix_branch)
+        self.assertNotEqual(bug.pull_request_url, original_fix_pr)
+        self.assertEqual(build.call_args.kwargs["base_branch"], "release/current")
+        self.assertIn("Authorized Base Branch: release/current", str(build.call_args.kwargs["messages"]))
+        self.assertEqual(repository.call_count, 2)
+        changes.assert_called_with(bug.pull_request_url, bug.ai_branch, allowed_bases=("release/current",))
         detail = self.browser.get(reverse("bug_detail", args=[self.problem_a.pk, bug.pk]))
         self.assertContains(detail, "core/test_scope.py")
         self.browser.post(review_url, {"action": "approve"})

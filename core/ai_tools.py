@@ -5,6 +5,7 @@ from core.github_service import (
     create_branch,
     commit_and_push,
     open_pull_request,
+    validate_git_branch,
     validate_ai_branch,
 )
 
@@ -194,8 +195,7 @@ def execute_tool(
 
     Normal development uses main as the base.
 
-    Bug fixing may use the original task branch
-    when its pull request has not been merged.
+    Bug fixing uses the base selected by Django.
     """
 
     if not isinstance(arguments, dict):
@@ -209,7 +209,7 @@ def execute_tool(
 
     if base_branch != "main":
 
-        validate_ai_branch(base_branch)
+        validate_git_branch(base_branch)
 
         if required_branch is None:
             raise ValueError(
@@ -260,7 +260,6 @@ def execute_tool(
             )
 
         allowed_branches = {
-            "main",
             base_branch
         }
 
@@ -283,7 +282,8 @@ def execute_tool(
             directory=arguments.get(
                 "directory",
                 ""
-            )
+            ),
+            base_branch=base_branch,
         )
 
     # ==========================================
@@ -294,7 +294,8 @@ def execute_tool(
 
         return read_file(
             file_path=arguments["file_path"],
-            branch=branch
+            branch=branch,
+            base_branch=base_branch,
         )
 
     # ==========================================

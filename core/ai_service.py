@@ -16,7 +16,7 @@ from .run_log import (
 from dotenv import load_dotenv
 
 from core.ai_tools import TOOLS, execute_tool
-from core.github_service import pull_request_number, validate_ai_branch
+from core.github_service import pull_request_number, validate_ai_branch, validate_git_branch
 
 load_dotenv()
 
@@ -357,8 +357,7 @@ def run_ai_build(
 
     validate_ai_branch(required_branch)
 
-    if base_branch != "main":
-        validate_ai_branch(base_branch)
+    validate_git_branch(base_branch)
 
     if required_branch == base_branch:
         raise ValueError(
@@ -527,11 +526,7 @@ def run_ai_build(
                             "Branch name must be text."
                         )
 
-                    allowed_branches = {
-                        "main",
-                        base_branch,
-                        required_branch,
-                    }
+                    allowed_branches = {base_branch, required_branch}
 
                     if requested_branch not in allowed_branches:
 
@@ -801,8 +796,7 @@ def run_ai_bug_fix(
             "Bug fixes must use an ai/bug- branch."
         )
 
-    if base_branch != "main":
-        validate_ai_branch(base_branch)
+    validate_git_branch(base_branch)
 
     if branch_name == base_branch:
 
@@ -848,7 +842,7 @@ def run_ai_bug_fix(
 
         "10. Open a pull request using open_pull_request.\n"
 
-        "11. Never modify main or the original task branch.\n"
+        "11. Treat the assigned base as the source of truth. Never modify it or the original task branch.\n"
 
         "12. Never mark the bug as resolved.\n"
 

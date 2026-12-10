@@ -31,8 +31,10 @@ from .github_service import (
     changed_regression_tests,
     get_github_headers,
     get_pull_request_changes,
+    get_repository_info,
     pull_request_number,
     validate_ai_branch,
+    validate_git_branch,
 )
 from .forms import (
     ClientForm, ProblemForm, ProjectDailyCostForm, RequirementForm, TechnicalPlanForm, BugReportForm,
@@ -1028,13 +1030,6 @@ def review_changes(request, problem_id, item_id, kind):
     if kind == "bug":
         item = get_workspace_bug(workspace, problem, item_id)
         back_url = reverse("bug_detail", args=[problem.pk, item.pk])
-        # A bug opened before its task merged can still target that task branch.
-        try:
-            validate_ai_branch(item.task.ai_branch)
-        except ValueError:
-            pass
-        else:
-            allowed_bases += (item.task.ai_branch,)
     else:
         item = get_object_or_404(
             Task, pk=item_id, workspace=workspace,
@@ -1049,6 +1044,8 @@ def review_changes(request, problem_id, item_id, kind):
     ).first()
     if latest_run:
         context["review_email"] = latest_run.steps.filter(name="Reviewer email").first()
+    if kind == "bug":
+        allowed_bases = bug_review_bases(item, latest_run)
     try:
         context["changes"] = get_pull_request_changes(
             item.pull_request_url, item.ai_branch, allowed_bases=allowed_bases,
@@ -1471,6 +1468,7 @@ def run_ai_bug(request, problem_id, bug_id):
             base_branch = get_bug_base_branch(
                 bug.task
             )
+            run.limits["bug_base_branch"] = base_branch
 
             # ==========================================
             # LOAD PROJECT SKILL FILE
@@ -1665,8 +1663,8 @@ def get_bug_base_branch(task):
     """
     Determine the correct base branch for a bug fix.
 
-    Merged task PR: use main.
-    Open task PR: use the original task branch.
+    Completed tasks use the repository default branch.
+    Unfinished tasks retain their original PR-based selection.
     """
 
     if not task.ai_branch or not task.pull_request_url:
@@ -1683,6 +1681,11 @@ def get_bug_base_branch(task):
     validate_ai_branch(task.ai_branch)
 
     pr_number = pull_request_number(task.pull_request_url)
+    if task.status == "done":
+        default_branch = get_repository_info().get("default_branch")
+        validate_git_branch(default_branch)
+        return default_branch
+
     api_url = (
         f"{GITHUB_API_URL}/repos/"
         f"{GITHUB_OWNER}/{GITHUB_REPO}/pulls/{pr_number}"
@@ -1750,6 +1753,13 @@ def get_bug_base_branch(task):
     )
 
 
+def bug_review_bases(bug, proposal):
+    if proposal and (base := proposal.limits.get("bug_base_branch")):
+        return (base,)
+    # Preserve review access for proposals created before the base was logged.
+    return ("main", bug.task.ai_branch)
+
+
 @login_required
 @require_POST
 def review_bug_fix(request, problem_id, bug_id):
@@ -1810,7 +1820,7 @@ def review_bug_fix(request, problem_id, bug_id):
             validate_ai_branch(bug.ai_branch)
             pull_request_number(bug.pull_request_url)
             evidence = get_pull_request_changes(
-                bug.pull_request_url, bug.ai_branch, allowed_bases=("main", bug.task.ai_branch),
+                bug.pull_request_url, bug.ai_branch, allowed_bases=bug_review_bases(bug, last_proposal),
             )
             if not changed_regression_tests(evidence["files"]):
                 raise PullRequestChangesError("A regression test change is required before approval.")
