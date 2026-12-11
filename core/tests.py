@@ -874,6 +874,8 @@ class WorkspaceSecurityTests(TestCase):
 
     @patch("core.github_service.GITHUB_OWNER", "demo")
     @patch("core.github_service.GITHUB_REPO", "output")
+    @patch("core.views.GITHUB_OWNER", "demo")
+    @patch("core.views.GITHUB_REPO", "output")
     @patch("core.views.get_repository_info")
     @patch("core.views.bug_ci_status", return_value="Passed")
     @patch("core.views.get_pull_request_changes")
